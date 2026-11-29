@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import { PHONE_REGEX } from '../../auth/dto/auth.dto';
 import { PaginationQueryDto } from '../../common/utils/pagination';
+import { ToBoolean } from '../../common/decorators';
 
 /** US-4 AC1: số khách mỗi lượt đặt bàn 1-12 */
 export const MAX_PARTY_SIZE = 12;
@@ -143,6 +144,7 @@ export class DepositDto {
 
 export class MockPaymentConfirmDto {
   /** true = thanh toán thành công, false = thất bại */
+  @ToBoolean()
   @IsBoolean()
   success: boolean;
 }

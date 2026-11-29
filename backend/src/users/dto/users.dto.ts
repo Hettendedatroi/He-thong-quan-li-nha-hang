@@ -16,6 +16,7 @@ import {
 } from 'class-validator';
 import { MIN_PASSWORD_LENGTH, PHONE_REGEX, USERNAME_REGEX } from '../../auth/dto/auth.dto';
 import { PaginationQueryDto } from '../../common/utils/pagination';
+import { ToBoolean } from '../../common/decorators';
 
 export class ListUsersQueryDto extends PaginationQueryDto {
   @IsOptional()
@@ -36,7 +37,7 @@ export class ListUsersQueryDto extends PaginationQueryDto {
 
   /** US-18: true = chỉ lấy tài khoản nhân viên (bỏ tài khoản khách hàng) */
   @IsOptional()
-  @Transform(({ obj, key }) => obj[key] === true || obj[key] === 'true')
+  @ToBoolean()
   @IsBoolean()
   staffOnly?: boolean;
 }

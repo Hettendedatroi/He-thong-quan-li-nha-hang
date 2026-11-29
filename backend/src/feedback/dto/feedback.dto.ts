@@ -41,6 +41,7 @@ export class CreateDishReviewDto {
 
   /** FR-19 */
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isAnonymous?: boolean;
 }
@@ -88,6 +89,7 @@ export class CreateFeedbackDto {
 
   /** FR-19 */
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isAnonymous?: boolean;
 
@@ -97,6 +99,7 @@ export class CreateFeedbackDto {
   contactEmail?: string;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   wantsResponse?: boolean;
 }
@@ -194,6 +197,7 @@ export class RespondFeedbackDto {
 
   /** FR-MGR-12: công khai (hiện dưới đánh giá) hoặc riêng tư (chỉ gửi cho khách) */
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isPublic?: boolean;
 }
@@ -206,6 +210,7 @@ export class FlagFeedbackDto {
 }
 
 export class HideReviewDto {
+  @ToBoolean()
   @IsBoolean()
   isHidden: boolean;
 }

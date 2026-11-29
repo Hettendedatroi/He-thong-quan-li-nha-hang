@@ -1,5 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { ToBoolean } from '../../common/decorators';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -26,6 +27,7 @@ export class CreateBranchDto {
   closeTime?: string;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }
@@ -50,6 +52,7 @@ export class CreateZoneDto {
   sortOrder?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }
@@ -78,6 +81,7 @@ export class CreateTableDto {
   posY?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }

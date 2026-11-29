@@ -67,6 +67,7 @@ function messageOf(error: ValidationError): string {
   if (custom) return custom;
 
   if (constraints.isInt) return `${label} phải là số nguyên`;
+  if (constraints.isBoolean) return `${label} chỉ nhận giá trị đúng hoặc sai (true / false)`;
   for (const [key, build] of Object.entries(WITH_LIMIT)) {
     const limit = constraints[key]?.match(/(\d+)(?!.*\d)/)?.[1];
     if (limit) return build(label, limit);

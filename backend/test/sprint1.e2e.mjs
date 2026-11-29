@@ -55,7 +55,7 @@ async function main() {
     waiter: await byRole('WAITER'),
     kitchen: await byRole('KITCHEN'),
     dishes: await prisma.menuItem.count({ where: { isDeleted: false, NOT: { name: { startsWith: 'Test S1' } } } }),
-    tables: await prisma.diningTable.count({ where: { NOT: { code: { startsWith: 'S1-' } } } }),
+    tables: await prisma.diningTable.count({ where: { NOT: [{ code: { startsWith: 'S1-' } }, { code: { startsWith: 'S3-' } }] } }),
   };
   check('US-15 AC3', 'Dữ liệu mẫu: 1 quản lý, 2 phục vụ, 1 bếp, 10 món, 8 bàn',
     seed.manager === 1 && seed.waiter === 2 && seed.kitchen === 1 && seed.dishes === 10 && seed.tables === 8, JSON.stringify(seed));
