@@ -3,6 +3,7 @@
 Code nền của backend đã lên nhánh `testing` trước khi các sprint bắt đầu (PR #1 đến #9), nên lịch sử git không chia theo sprint.
 Bảng này cho biết mỗi User Story thuộc sprint nào, code nằm ở đâu và đã được nghiệm thu theo sprint chưa.
 Sprint 1 không có PR riêng: các lỗi tồn đọng của Sprint 1 được sửa và viết test trong PR Sprint 2.
+PR Sprint 3 sửa thêm 2 lỗi Sprint 2 từ kiểm thử lần 3 (11/11): BUG-02 giảm giá không giới hạn, BUG-05 đơn của bàn đã thanh toán còn trong hàng đợi Bếp.
 
 Từ Sprint 2, mỗi sprint có **một PR kiểm thử + sửa lỗi** vào `testing`, gắn milestone của sprint và tag sau khi merge. Không viết lại lịch sử git của `testing`.
 
@@ -27,11 +28,11 @@ Từ Sprint 2, mỗi sprint có **một PR kiểm thử + sửa lỗi** vào `te
 | 2 | US-12 | Cập nhật thời gian thực | `realtime` | #1, #5 | PR Sprint 2 |
 | 2 | US-13 | Màn hình bếp | `orders` (`kitchen.service`) | #5, #9 | PR Sprint 2 |
 | 2 | US-8 | Hóa đơn, thanh toán | `billing` | #6, #9 | PR Sprint 2 |
-| 3 | US-3 | Trạng thái đơn, yêu cầu nhanh | `service-requests`, `orders` | #5, #8 | Chưa làm |
-| 3 | US-9 | Sơ đồ bàn, thông báo | `tables`, `notifications` | #2, #9 | Chưa làm |
-| 3 | US-10 | Đơn hộ khách | `orders` | #5, #9 | Chưa làm |
-| 3 | US-14 | Đánh dấu hết món | `orders`, `menu` | #5 | Chưa làm |
-| 3 | US-19 | Báo cáo doanh thu | `reports` | #7, #8 | Chưa làm |
+| 3 | US-3 | Trạng thái đơn, yêu cầu nhanh | `service-requests`, `orders` | #5, #8 | **Loại khỏi phạm vi** (Sprint Backlog: Bị chặn). Giữ code vì US-2, US-9 dùng chung (trang phiên bàn, sơ đồ bàn, thông báo); không nghiệm thu, không có test |
+| 3 | US-9 | Sơ đồ bàn, thông báo | `tables`, `notifications` | #2, #9 | Sửa + test trong PR Sprint 3 (bàn có lượt đặt ngày sau không hiện Đã đặt hôm nay) |
+| 3 | US-10 | Đơn hộ khách | `orders` | #5, #9 | PR Sprint 3 |
+| 3 | US-14 | Đánh dấu hết món | `orders`, `menu` | #5 | PR Sprint 3 (sửa ô đúng/sai nhận chữ bất kỳ) |
+| 3 | US-19 | Báo cáo doanh thu | `reports` | #7, #8 | PR Sprint 3 |
 | 4 | US-4 | Đặt bàn | `reservations` | #4, #9 | Chưa làm |
 | 4 | US-11 | Xác nhận đặt bàn, check-in | `reservations` | #4, #9 | Chưa làm |
 | 4 | US-5 | Đánh giá món | `feedback` | #6, #8 | Chưa làm |
@@ -45,8 +46,8 @@ Chỉ chạy trên database vừa migrate + seed ở máy cá nhân, không ch�
 ```bash
 npm run build
 npm run start:prod                # terminal 1
-BASE_URL=http://localhost:3000 npm run test:e2e       # terminal 2: Sprint 1 rồi Sprint 2
+BASE_URL=http://localhost:3000 npm run test:e2e       # terminal 2: Sprint 1, 2 rồi 3
 ```
 
-Chạy riêng từng sprint: `npm run test:sprint1`, `npm run test:sprint2` (Sprint 2 cần các bàn đang Trống, nên chạy trên DB vừa seed).
+Chạy riêng từng sprint: `npm run test:sprint1`, `npm run test:sprint2`, `npm run test:sprint3` (Sprint 2 cần các bàn đang Trống, nên chạy trên DB vừa seed; Sprint 3 tự tạo bàn `S3-*` và tắt đi khi xong).
 Kết quả in theo từng AC / DoD, có thể chép vào bảng AC - Test case (DoD A-01, F-03).

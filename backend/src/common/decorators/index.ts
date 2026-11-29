@@ -34,5 +34,8 @@ export const ToBoolean = () =>
   Transform(({ obj, key }) => {
     const raw = obj[key];
     if (raw === undefined || raw === null || raw === '') return undefined;
-    return raw === true || raw === 'true' || raw === '1';
+    if (raw === true || raw === 'true' || raw === '1' || raw === 1) return true;
+    if (raw === false || raw === 'false' || raw === '0' || raw === 0) return false;
+    // Giá trị lạ giữ nguyên để @IsBoolean từ chối (không để enableImplicitConversion biến "abc" thành true)
+    return raw;
   });

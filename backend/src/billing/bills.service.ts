@@ -66,6 +66,8 @@ interface Line {
   amount: number;
 }
 
+const vnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+
 /** FR-WAT-13 (hóa đơn, tách bill, voucher), FR-WAT-14 (thanh toán), FR-WAT-16 (hoàn tiền / hủy / giảm giá đặc biệt) */
 @Injectable()
 export class BillsService {
@@ -122,6 +124,12 @@ export class BillsService {
         amount: i.unitPrice * i.quantity - i.discountAmount,
       }));
     if (!lines.length) throw new BadRequestException('Bàn chưa có món nào để tính tiền');
+    // BUG-05: thanh toán xong, đơn của bàn rời màn hình Bếp; báo trước nếu còn món chưa mang ra
+    const unservedItems = session.orders
+      .filter((o) => o.status !== 'PENDING_CONFIRM')
+      .flatMap((o) => o.items)
+      .filter((i) => i.status !== 'SERVED' && i.status !== 'CANCELLED')
+      .reduce((s, i) => s + i.quantity, 0);
 
     let customer: User | null = session.customer;
     if (dto.customerPhone) {
@@ -192,7 +200,13 @@ export class BillsService {
       data: { total: bill.total, voucher: dto.voucherCode, manualDiscount: dto.manualDiscount, reason: dto.manualDiscountReason },
     });
     this.emit(bill.branchId, session.token, bill);
-    return this.present(bill, user);
+    return {
+      ...this.present(bill, user),
+      unservedItems,
+      warning: unservedItems
+        ? `Bàn còn ${unservedItems} món chưa phục vụ. Sau khi thanh toán, các món này sẽ rời màn hình Bếp`
+        : null,
+    };
   }
 
   /** Tính tiền: món - giảm món - voucher - giảm tay - điểm + phí phục vụ + VAT */
@@ -213,7 +227,13 @@ export class BillsService {
       promotionId = v.promotion.id;
       base -= voucherDiscount;
     }
-    const manualDiscount = Math.min(opts.manualDiscount ?? 0, base);
+    // BUG-02, DoD A-03: giảm giá vượt quá số tiền còn lại bị từ chối, không âm thầm đưa hóa đơn về 0đ
+    const manualDiscount = opts.manualDiscount ?? 0;
+    if (manualDiscount > base) {
+      throw new BadRequestException(
+        `Số tiền giảm (${vnd(manualDiscount)}) lớn hơn số tiền còn lại của hóa đơn (${vnd(base)}). Vui lòng nhập lại`,
+      );
+    }
     base -= manualDiscount;
 
     let pointsRedeemed = 0;

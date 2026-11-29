@@ -55,7 +55,7 @@ export const loginRaw = (identifier, password = PASSWORD, ip) =>
   call('POST', '/auth/login', { body: { identifier, password }, ip });
 export const login = async (identifier, password = PASSWORD, ip) => (await loginRaw(identifier, password, ip)).data?.accessToken;
 
-export async function finish() {
+export async function finish(aborted = false) {
   const failed = results.filter((r) => !r.ok);
   const byRef = new Map();
   for (const r of results) {
@@ -67,17 +67,18 @@ export async function finish() {
   for (const [ref, c] of [...byRef].sort((a, b) => a[0].localeCompare(b[0]))) {
     console.log(`  ${c.fail ? 'FAIL' : 'PASS'}  ${ref.padEnd(12)} ${c.pass}/${c.pass + c.fail}`);
   }
-  console.log(`\nTỔNG: ${results.length - failed.length}/${results.length} đạt, ${failed.length} lỗi`);
+  console.log(`\nTỔNG: ${results.length - failed.length}/${results.length} đạt, ${failed.length} lỗi${aborted ? ' (TEST DỪNG GIỮA CHỪNG)' : ''}`);
   await prisma.$disconnect();
-  process.exit(failed.length ? 1 : 0);
+  // Test dừng giữa chừng luôn là lỗi, kể cả khi các kiểm tra đã chạy đều đạt
+  process.exit(failed.length || aborted ? 1 : 0);
 }
 
 export function run(main) {
   main()
-    .then(finish)
+    .then(() => finish())
     .catch(async (err) => {
       console.error('Test dừng giữa chừng:', err);
-      await finish().catch(() => process.exit(1));
+      await finish(true).catch(() => process.exit(1));
       process.exit(1);
     });
 }

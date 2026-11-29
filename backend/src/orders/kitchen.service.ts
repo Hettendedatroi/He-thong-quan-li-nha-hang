@@ -48,7 +48,8 @@ export class KitchenService {
   async queue(branchId: number) {
     const now = Date.now();
     const orders = await this.prisma.order.findMany({
-      where: { branchId, status: 'SENT_TO_KITCHEN', items: { some: { status: { in: ACTIVE } } } },
+      // BUG-05: bàn đã thanh toán (phiên đóng) không còn trong hàng đợi
+      where: { branchId, status: 'SENT_TO_KITCHEN', session: { status: 'OPEN' }, items: { some: { status: { in: ACTIVE } } } },
       orderBy: [{ sentAt: 'asc' }, { id: 'asc' }],
       include: {
         createdBy: { select: { id: true, fullName: true } },

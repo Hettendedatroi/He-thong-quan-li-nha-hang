@@ -55,6 +55,7 @@ export class UpsertTemplateDto {
   body: string;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }

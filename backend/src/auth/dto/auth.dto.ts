@@ -9,6 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { ToBoolean } from '../../common/decorators';
 
 export const PHONE_REGEX = /^(\+?84|0)\d{9,10}$/;
 /** US-6 AC1, DoD A-03: mật khẩu tối thiểu 8 ký tự */
@@ -83,6 +84,7 @@ export class UpdateProfileDto {
 
   /** FR-24: bật / tắt nhận thông báo khuyến mãi */
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   promoOptIn?: boolean;
 

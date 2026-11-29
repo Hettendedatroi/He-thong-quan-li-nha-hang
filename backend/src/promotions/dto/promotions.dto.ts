@@ -97,6 +97,7 @@ export class CreatePromotionDto {
   branchId?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }

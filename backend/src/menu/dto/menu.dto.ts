@@ -58,6 +58,7 @@ export class CreateCategoryDto {
   sortOrder?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 
@@ -99,10 +100,12 @@ export class CreateMenuItemDto {
   prepTimeMinutes?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isAvailable?: boolean;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isVisible?: boolean;
 
@@ -139,11 +142,13 @@ export class ListMenuItemsQueryDto {
 }
 
 export class SetVisibilityDto {
+  @ToBoolean()
   @IsBoolean()
   isVisible: boolean;
 }
 
 export class SetAvailabilityDto {
+  @ToBoolean()
   @IsBoolean()
   isAvailable: boolean;
 }
@@ -176,6 +181,7 @@ export class CreateComboDto {
   imageUrl?: string;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 
@@ -215,6 +221,7 @@ export class CreatePriceRuleDto {
   endTime?: string;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }

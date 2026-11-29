@@ -121,6 +121,7 @@ export class CreateReportScheduleDto {
   branchId?: number;
 
   @IsOptional()
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 }

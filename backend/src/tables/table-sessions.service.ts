@@ -396,6 +396,8 @@ export class TableSessionsService {
     ]);
     this.realtime.toSession(session.token, 'session.closed', { sessionId });
     this.realtime.toBranchStaff(session.branchId, 'floor.updated', { branchId: session.branchId });
+    // BUG-05: màn hình Bếp tải lại hàng đợi, đơn của bàn vừa thanh toán biến mất
+    this.realtime.toKitchen(session.branchId, 'kitchen.queue-updated', { sessionId, tableId: session.tableId, reason: 'SESSION_CLOSED' });
   }
 
   async emitTable(tableId: number) {

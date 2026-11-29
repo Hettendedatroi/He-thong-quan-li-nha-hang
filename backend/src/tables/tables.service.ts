@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { TableStatus } from '@prisma/client';
 import { assertBranchAccess } from '../common/utils/branch-scope';
 import type { AuthUser } from '../common/types/auth-user';
-import { addMinutes } from '../common/utils/time';
+import { addDays, addMinutes, startOfLocalDay } from '../common/utils/time';
 import { AuditService } from '../core/audit.service';
 import { SettingsService } from '../core/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -67,6 +67,7 @@ export class TablesService {
     const nextReservation = new Map<number, (typeof reservations)[number]>();
     for (const r of reservations) if (r.tableId && !nextReservation.has(r.tableId)) nextReservation.set(r.tableId, r);
     const leadLimit = addMinutes(now, policy.reservedLeadMinutes);
+    const endOfToday = addDays(startOfLocalDay(now), 1);
     const summary: Record<string, number> = { AVAILABLE: 0, OCCUPIED: 0, RESERVED: 0, CLEANING: 0 };
 
     const result = zones.map((zone) => ({
@@ -78,10 +79,10 @@ export class TablesService {
         const next = nextReservation.get(t.id);
         let displayStatus: TableStatus = t.status;
         if (t.mergedIntoId) displayStatus = 'OCCUPIED';
-        // Bàn có đặt chỗ đã xác nhận luôn hiện Đã đặt; đặt chỗ chờ duyệt
-        // chỉ giữ bàn khi đã tới cửa sổ gần giờ hẹn.
+        // US-9 AC4: lượt đã xác nhận trong hôm nay hiện Đã đặt; lượt chờ duyệt chỉ giữ bàn khi gần tới giờ hẹn.
+        // Lượt của những ngày sau không khóa bàn hôm nay (vẫn trả về upcomingReservation để xem).
         else if (t.status === 'AVAILABLE' && next &&
-          (next.status === 'CONFIRMED' || next.startAt <= leadLimit)) {
+          ((next.status === 'CONFIRMED' && next.startAt < endOfToday) || next.startAt <= leadLimit)) {
           displayStatus = 'RESERVED';
         }
         summary[displayStatus]++;
