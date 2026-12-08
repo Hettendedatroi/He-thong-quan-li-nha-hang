@@ -33,11 +33,11 @@ Từ Sprint 2, mỗi sprint có **một PR kiểm thử + sửa lỗi** vào `te
 | 3 | US-10 | Đơn hộ khách | `orders` | #5, #9 | PR Sprint 3 |
 | 3 | US-14 | Đánh dấu hết món | `orders`, `menu` | #5 | PR Sprint 3 (sửa ô đúng/sai nhận chữ bất kỳ) |
 | 3 | US-19 | Báo cáo doanh thu | `reports` | #7, #8 | PR Sprint 3 |
-| 4 | US-4 | Đặt bàn | `reservations` | #4, #9 | Chưa làm |
-| 4 | US-11 | Xác nhận đặt bàn, check-in | `reservations` | #4, #9 | Chưa làm |
-| 4 | US-5 | Đánh giá món | `feedback` | #6, #8 | Chưa làm |
-| 4 | US-20 | Xem và phản hồi đánh giá | `feedback` | #6, #8 | Chưa làm |
-| 4 | US-6 | Tài khoản khách | `auth`, `customers` | #1, #6, #8 | Chưa làm |
+| 4 | US-4 | Đặt bàn | `reservations` | #4, #9 | PR Sprint 4 |
+| 4 | US-11 | Xác nhận đặt bàn, check-in | `reservations` | #4, #9 | Sửa + test trong PR Sprint 4 (thứ tự lượt chờ duyệt, lý do từ chối chỉ có khoảng trắng) |
+| 4 | US-5 | Đánh giá món | `feedback` | #6, #8 | Sửa + test trong PR Sprint 4 (gửi trùng cùng lúc báo lỗi dễ hiểu; thêm QR đánh giá in trên hóa đơn theo yêu cầu bổ sung 28/11) |
+| 4 | US-20 | Xem và phản hồi đánh giá | `feedback` | #6, #8 | Sửa + test trong PR Sprint 4 (khách thấy phản hồi dưới đánh giá) |
+| – | US-6 | Tài khoản khách | `auth`, `customers` | #1, #6, #8 | **Đưa ra khỏi Sprint 4** (Sprint Backlog: Bị chặn, Product Backlog không gán sprint). Giữ code vì đăng nhập dùng chung với nhân viên; không nghiệm thu, không có test riêng |
 
 ## Chạy test
 
@@ -46,8 +46,8 @@ Chỉ chạy trên database vừa migrate + seed ở máy cá nhân, không ch�
 ```bash
 npm run build
 npm run start:prod                # terminal 1
-BASE_URL=http://localhost:3000 npm run test:e2e       # terminal 2: Sprint 1, 2 rồi 3
+BASE_URL=http://localhost:3000 npm run test:e2e       # terminal 2: Sprint 1 đến 4
 ```
 
-Chạy riêng từng sprint: `npm run test:sprint1`, `npm run test:sprint2`, `npm run test:sprint3` (Sprint 2 cần các bàn đang Trống, nên chạy trên DB vừa seed; Sprint 3 tự tạo bàn `S3-*` và tắt đi khi xong).
+Chạy riêng từng sprint: `npm run test:sprint1` … `npm run test:sprint4` (Sprint 2 cần các bàn đang Trống, nên chạy trên DB vừa seed; Sprint 3, 4 tự tạo bàn `S3-*`, `S4-*` và tắt đi khi xong; Sprint 4 tạm mở giờ nhận khách 00:00-23:59 rồi trả lại giờ cũ).
 Kết quả in theo từng AC / DoD, có thể chép vào bảng AC - Test case (DoD A-01, F-03).

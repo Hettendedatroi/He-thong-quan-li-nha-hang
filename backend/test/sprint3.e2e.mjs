@@ -47,10 +47,10 @@ const localDate = (d) => new Date(d.getTime() + 7 * 3600_000).toISOString().slic
 
 async function main() {
   section('Chuẩn bị');
-  const manager = await login('manager');
-  const waiter = await login('waiter1');
-  const kitchen = await login('kitchen');
-  const customer = await login('customer@example.com');
+  const manager = await login('manager', undefined, '10.3.0.' + Math.floor(Math.random() * 250 + 1));
+  const waiter = await login('waiter1', undefined, '10.3.0.' + Math.floor(Math.random() * 250 + 1));
+  const kitchen = await login('kitchen', undefined, '10.3.0.' + Math.floor(Math.random() * 250 + 1));
+  const customer = await login('customer@example.com', undefined, '10.3.0.' + Math.floor(Math.random() * 250 + 1));
   if (!manager || !waiter || !kitchen || !customer) throw new Error('Không đăng nhập được tài khoản seed');
   const me = (await call('GET', '/auth/me', { token: waiter })).data;
   // Bàn riêng cho Sprint 3 (S3-*) để không phụ thuộc bàn mà Sprint 1, 2 để lại; tắt đi ở cuối

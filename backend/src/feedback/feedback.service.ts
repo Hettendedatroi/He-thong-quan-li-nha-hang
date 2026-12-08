@@ -18,7 +18,7 @@ import {
 } from './dto/feedback.dto';
 
 /** Khách được đánh giá trong vòng N ngày sau bữa ăn */
-const REVIEW_WINDOW_DAYS = 7;
+export const REVIEW_WINDOW_DAYS = 7;
 
 /** FR-MGR-13, US-20 AC4: đánh giá ≤ 2 sao bị gắn cờ */
 const LOW_RATING = 2;
@@ -36,6 +36,12 @@ const REVIEW_INCLUDE = {
   session: { select: { branchId: true, table: { select: { code: true } } } },
   responses: { include: { responder: { select: { id: true, fullName: true } } }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.DishReviewInclude;
+
+/** Đổi lỗi trùng khóa duy nhất (P2002) thành 409 kèm câu tiếng Việt */
+const conflictAs = (message: string) => (err: unknown): never => {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(message);
+  throw err;
+};
 
 @Injectable()
 export class FeedbackService {
@@ -66,7 +72,8 @@ export class FeedbackService {
     const exists = await this.prisma.dishReview.findUnique({ where: { orderItemId: item.id } });
     if (exists) throw new ConflictException('Bạn đã đánh giá món này');
 
-    const review = await this.prisma.dishReview.create({
+    const review = await this.prisma.dishReview
+      .create({
       data: {
         menuItemId: item.menuItemId,
         orderItemId: item.id,
@@ -78,7 +85,8 @@ export class FeedbackService {
         isAnonymous: !!dto.isAnonymous,
       },
       include: REVIEW_INCLUDE,
-    });
+    })
+      .catch(conflictAs('Bạn đã đánh giá món này'));
     this.realtime.toBranchStaff(session.branchId, 'feedback.dish-review', review);
     return review;
   }
@@ -94,7 +102,8 @@ export class FeedbackService {
     if (existed) throw new ConflictException('Hóa đơn này đã được đánh giá và đã khóa');
 
     const lowRating = dto.rating <= LOW_RATING;
-    const feedback = await this.prisma.feedback.create({
+    const feedback = await this.prisma.feedback
+      .create({
       data: {
         billId: bill.id,
         branchId: bill.branchId,
@@ -113,7 +122,8 @@ export class FeedbackService {
         ...(lowRating ? { isFlagged: true, status: 'FLAGGED', flagNote: 'Tự động: đánh giá thấp' } : {}),
       },
       include: FEEDBACK_INCLUDE,
-    });
+    })
+      .catch(conflictAs('Hóa đơn này đã được đánh giá và đã khóa'));
     this.realtime.toBranchStaff(bill.branchId, 'feedback.created', this.presentFeedback(feedback));
     return this.presentFeedback(feedback);
   }
@@ -122,7 +132,17 @@ export class FeedbackService {
   async forSession(token: string) {
     const session = await this.sessions.getByToken(token, false);
     const [dishReviews, feedback] = await Promise.all([
-      this.prisma.dishReview.findMany({ where: { sessionId: session.id }, select: { id: true, orderItemId: true, rating: true, reaction: true } }),
+      this.prisma.dishReview.findMany({
+        where: { sessionId: session.id },
+        select: {
+          id: true,
+          orderItemId: true,
+          rating: true,
+          reaction: true,
+          comment: true,
+          responses: { where: { isPublic: true }, select: { message: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+        },
+      }),
       this.prisma.feedback.findMany({
         where: { bill: { sessionId: session.id } },
         include: { responses: { where: { isPublic: true }, select: { message: true, createdAt: true } } },

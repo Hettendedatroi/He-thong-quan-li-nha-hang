@@ -31,6 +31,13 @@ export class BillsController {
     return this.bills.get(user, id);
   }
 
+  /** US-5, US-8: mã QR in trên hóa đơn đã thanh toán để khách quét và đánh giá bữa ăn */
+  @Get(':id/review-qr')
+  @RequirePermissions(PERMISSIONS.BILL_MANAGE, PERMISSIONS.PAYMENT_CONFIRM)
+  reviewQr(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.bills.reviewQr(user, id);
+  }
+
   /** FR-WAT-13: tách hóa đơn */
   @Post(':id/split')
   @RequirePermissions(PERMISSIONS.BILL_MANAGE)
