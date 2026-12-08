@@ -360,19 +360,46 @@
   }
 
   async function dashboard() {
-    const now = new Date(),
-      date = (d) =>
-        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
-      from = date(now),
-      range = query({ from, to: from });
-    const [rev, ops] = await Promise.all([
-      api("/reports/revenue" + range),
-      api("/reports/operations" + range),
-    ]);
-    const s = rev.summary || {},
-      guests = ops.totals?.guests ?? 0,
-      sessions = ops.totals?.sessions ?? 0;
-    app.innerHTML = `<div class="grid"><div class="card metric"><span>Doanh thu hôm nay</span><strong>${money(s.revenue)}</strong></div><div class="card metric"><span>Hóa đơn đã thanh toán</span><strong>${s.bills || 0}</strong></div><div class="card metric"><span>Khách đã phục vụ</span><strong>${guests}</strong></div><div class="card metric"><span>Lượt mở bàn</span><strong>${sessions}</strong></div></div><div class="panel dashboard-note"><div><h2>Chào ${esc(me?.fullName || "bạn")}</h2><p>${esc(rev.message || "Số liệu hôm nay được đồng bộ từ hệ thống.")}</p></div><div class="quick-links"><a class="primary" href="#reservations">Xem đặt bàn</a><a class="secondary" href="#orders">Theo dõi đơn hàng</a><a class="secondary" href="#kitchen">Mở màn hình bếp</a></div></div><div class="panel"><h2>Doanh thu trong ngày</h2><p class="muted">${esc(from)} · ${rev.growthPercent == null ? "Chưa có dữ liệu so sánh kỳ trước" : `Thay đổi ${rev.growthPercent}% so với kỳ trước`}</p><div class="revenue-strip">${(rev.series || []).map((x) => `<span title="${esc(x.period)}: ${money(x.revenue)}" style="--bar:${Math.max(4, Math.min(100, (Number(x.revenue || 0) / Math.max(1, ...(rev.series || []).map((y) => Number(y.revenue || 0)))) * 100))}%"><i></i><small>${esc(x.period)}</small></span>`).join("") || '<p class="empty">Chưa có dữ liệu doanh thu.</p>'}</div></div>`;
+    const now = new Date(), date = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let period = "day";
+    const load = async () => {
+      const fromDate = new Date(now), toDate = new Date(now);
+      if (period === "week") fromDate.setDate(fromDate.getDate() - 6);
+      if (period === "month") fromDate.setDate(1);
+      const from = date(fromDate), to = date(toDate), range = query({ from, to });
+      const [rev, dishes, feedback] = await Promise.all([
+        api("/reports/revenue" + range),
+        api("/reports/dishes" + range + "&limit=10"),
+        can("feedback.view") ? api("/feedback/latest?limit=10") : Promise.resolve([]),
+      ]);
+      const s = rev.summary || {}, series = rev.series || [], max = Math.max(1, ...series.map((x) => Number(x.revenue || 0))), label = { day: "hôm nay", week: "7 ngày gần nhất", month: "tháng này" }[period];
+      const feedbackRows = (feedback || []).map(({ kind, data: item, createdAt }) => {
+        const dish = kind === "DISH", rating = Number(item.rating || 0), stars = rating ? `${"★".repeat(rating)}${"☆".repeat(5 - rating)}` : "Chưa chấm sao";
+        const who = item.isAnonymous ? "Khách ẩn danh" : item.customer?.fullName || "Khách";
+        const reaction = dish && item.reaction === "LIKE" ? '<span class="review-reaction liked">♥ Khách thả tim</span>' : dish && item.reaction === "DISLIKE" ? '<span class="review-reaction disliked">♡ Khách chưa thích</span>' : "";
+        const where = dish ? `Món: ${esc(item.menuItem?.name || "Món ăn")}` : `Hóa đơn ${esc(item.bill?.code || "—")}${item.bill?.table?.code ? ` · Bàn ${esc(item.bill.table.code)}` : ""}`;
+        const details = !dish ? `<div class="review-scores">${item.foodRating ? `<span>Món ${item.foodRating}/5</span>` : ""}${item.serviceRating ? `<span>Phục vụ ${item.serviceRating}/5</span>` : ""}${item.ambienceRating ? `<span>Không gian ${item.ambienceRating}/5</span>` : ""}</div>` : "";
+        const responses = (item.responses || []).map((response) => `<div class="review-response"><b>${esc(response.responder?.fullName || "Nhà hàng")}</b><p>${esc(response.message)}</p></div>`).join("");
+        const reply = can("feedback.respond") ? `<form class="review-reply-form" data-review-reply data-review-kind="${kind}" data-review-id="${item.id}"><label>Phản hồi công khai<textarea name="message" maxlength="2000" rows="2" required placeholder="Viết phản hồi cho khách…"></textarea></label><button class="action" type="submit">Gửi phản hồi</button></form>` : "";
+        return `<article class="review-card"><div class="review-card-top"><div><b>${esc(who)}</b><small>${where}</small></div><time>${esc(new Date(createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }))}</time></div><div class="review-rating"><span class="review-stars" aria-label="${rating} trên 5 sao">${stars}</span>${reaction}<span class="badge">${dish ? "Đánh giá món" : "Trải nghiệm"}</span></div>${details}${item.comment ? `<p class="review-comment">${esc(item.comment)}</p>` : '<p class="muted review-comment">Khách không để lại nhận xét.</p>'}${responses ? `<div class="review-responses">${responses}</div>` : ""}${reply}</article>`;
+      }).join("");
+      const reviewPanel = can("feedback.view") ? `<section class="panel dashboard-reviews"><div class="account-toolbar"><div><h2>Đánh giá của khách</h2><p class="muted">Đánh giá mới nhất · Có thể trả lời trực tiếp tại đây.</p></div><button class="quiet" type="button" data-refresh-reviews>↻ Cập nhật</button></div><div class="review-list">${feedbackRows || '<p class="empty">Chưa có đánh giá nào.</p>'}</div></section>` : "";
+      app.innerHTML = `<div class="panel"><div class="account-toolbar"><div><h2>Hiệu quả kinh doanh</h2><p class="muted">${esc(from)} – ${esc(to)}</p></div><select id="dashboard-period" aria-label="Kỳ báo cáo"><option value="day" ${period === "day" ? "selected" : ""}>Ngày</option><option value="week" ${period === "week" ? "selected" : ""}>Tuần</option><option value="month" ${period === "month" ? "selected" : ""}>Tháng</option></select></div><div class="grid"><div class="card metric"><span>Doanh thu · ${label}</span><strong>${money(s.revenue)}</strong></div><div class="card metric"><span>Hóa đơn đã thanh toán</span><strong>${s.bills || 0}</strong></div></div></div><div class="panel"><h2>Doanh thu ${label}</h2><div class="revenue-strip">${series.map((x) => `<span title="${esc(x.period)}: ${money(x.revenue)}" style="--bar:${Math.max(4, Number(x.revenue || 0) / max * 100)}%"><i></i><small>${esc(x.period)}</small></span>`).join("") || '<p class="empty">Chưa có dữ liệu doanh thu.</p>'}</div></div><div class="panel"><h2>10 món bán chạy nhất</h2>${table(["#", "Món", "Số lượng", "Doanh thu"], (dishes.topOrdered || []).map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td>${x.quantity}</td><td>${money(x.revenue)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">Chưa có dữ liệu món bán.</td></tr>')}</div>${reviewPanel}`;
+      $("#dashboard-period").onchange = (e) => { period = e.target.value; load(); };
+      $$("[data-refresh-reviews]").forEach((button) => button.onclick = () => { responseCache.clear(); load(); });
+      $$('[data-review-reply]').forEach((form) => form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]'), message = String(new FormData(form).get("message") || "").trim();
+        if (!message) return;
+        button.disabled = true; button.textContent = "Đang gửi…";
+        const kind = form.dataset.reviewKind, id = form.dataset.reviewId;
+        try {
+          await api(kind === "DISH" ? `/feedback/dish-reviews/${id}/respond` : `/feedback/${id}/respond`, { method: "POST", body: JSON.stringify({ message, isPublic: true }) });
+          toast("Đã gửi phản hồi cho khách"); responseCache.clear(); await load();
+        } catch (error) { toast(error.message); button.disabled = false; button.textContent = "Gửi phản hồi"; }
+      }));
+    };
+    await load();
   }
   async function reservations() {
     const data = await api("/reservations" + query({ page: 1, limit: 100 }));
@@ -470,6 +497,13 @@
     f.innerHTML = `<h2>${canEdit ? "Hóa đơn" : "Thanh toán hóa đơn"} · Bàn ${esc(session.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p>${editFields}<div class="panel"><table><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><p>Tạm tính: <b>${money(bill.subtotal)}</b> · Giảm món: ${money(bill.itemDiscount)} · Voucher: ${money(bill.voucherDiscount)} · Phí: ${money(bill.serviceCharge)} · VAT: ${money(bill.vatAmount)}</p><h2>Tổng: ${money(bill.total)} · Đã thu: ${money(bill.paidAmount)} · Còn lại: ${money(remaining)}</h2>${payments}</div>${paymentFields}<div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button>${canEdit ? '<button class="primary">Cập nhật hóa đơn</button>' : ""}${canPay && bill.status === "OPEN" && remaining > 0 ? '<button type="button" class="primary" data-bill-pay>Xác nhận thanh toán</button>' : ""}</div><p class="error" id="account-error"></p>`;
     $("#account-dialog").showModal();
   }
+  function renderPaidBillReceipt(bill) {
+    const f = $("#account-form");
+    const lines = (bill.lines || []).map((line) => `<tr><td>${esc(line.name)} × ${esc(line.quantity)}</td><td>${money(line.amount)}</td></tr>`).join("");
+    f.innerHTML = `<h2>Hóa đơn đã thanh toán · Bàn ${esc(bill.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p><div class="panel"><table><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><h2>Tổng thanh toán: ${money(bill.total)}</h2></div><div class="panel review-qr-receipt"><h3>Chia sẻ đánh giá bữa ăn</h3><p class="hint">Khách quét mã này để mở trang đánh giá riêng cho hóa đơn ${esc(bill.code)}. Mỗi hóa đơn chỉ gửi được một đánh giá.</p>${bill.reviewQrCode ? `<img src="${esc(bill.reviewQrCode)}" alt="QR đánh giá hóa đơn ${esc(bill.code)}"><a href="${esc(bill.reviewUrl)}" target="_blank" rel="noopener">${esc(bill.reviewUrl)}</a>` : '<p class="error">Chưa tạo được mã QR đánh giá. Hãy thử mở lại hóa đơn đã thanh toán.</p>'}</div><div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button></div>`;
+    const dialog = $("#account-dialog");
+    if (!dialog.open) dialog.showModal();
+  }
   async function submitBillForm(e) {
     e.preventDefault();
     const f = e.currentTarget, fd = new FormData(f), body = { sessionId: Number(f.dataset.sessionId) };
@@ -489,7 +523,7 @@
     try {
       const result = await api(`/bills/${f.dataset.billId}/payments`, { method: "POST", body: JSON.stringify({ method, amount: Number(fd.get("amount")), reference: fd.get("reference") || undefined, note: fd.get("note") || undefined }) });
       responseCache.clear();
-      if (result.sessionClosed) { $("#account-dialog").close(); toast(`Đã thanh toán${result.change ? ` · Tiền thối ${money(result.change)}` : ""}; bàn đã đóng`); await load(); }
+      if (result.sessionClosed) { renderPaidBillReceipt(result.bill); toast(`Đã thanh toán${result.change ? ` · Tiền thối ${money(result.change)}` : ""}; bàn đã đóng`); await load(); }
       else { toast("Đã ghi nhận khoản thanh toán"); await openBill(f.dataset.sessionId); }
     } catch (err) { $("#account-error").textContent = err.message; }
   }

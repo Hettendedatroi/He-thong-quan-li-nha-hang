@@ -39,6 +39,19 @@ export class PublicFeedbackController {
   }
 }
 
+@ApiTags('Public - Đánh giá')
+@Public()
+@Controller('public/feedback')
+export class PublicFeedbackWallController {
+  constructor(private readonly feedback: FeedbackService) {}
+
+  /** Public page shows customer reviews and public management replies only. */
+  @Get()
+  latest(@Query() q: LatestFeedbackQueryDto) {
+    return this.feedback.publicLatest(q.branchId ?? 1, q.limit ?? 8);
+  }
+}
+
 @ApiTags('Quản lý - Đánh giá & Khiếu nại')
 @ApiBearerAuth()
 @Controller('feedback')

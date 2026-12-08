@@ -13,6 +13,32 @@
     node.classList.add("show");
     window.setTimeout(() => node.classList.remove("show"), 2800);
   };
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  async function loadCustomerReviews() {
+    const list = $("#customer-reviews-list");
+    if (!list) return;
+    try {
+      const response = await fetch(`${api}/public/feedback?branchId=1&limit=8`);
+      if (!response.ok) throw new Error("Không tải được đánh giá");
+      const reviews = await response.json();
+      if (!reviews.length) {
+        list.innerHTML = '<p class="customer-reviews-empty">Nhà hàng chưa có đánh giá công khai.</p>';
+        return;
+      }
+      list.innerHTML = reviews.map((review) => {
+        const rating = Number(review.rating || 0);
+        const stars = rating ? `${"★".repeat(rating)}${"☆".repeat(5 - rating)}` : "Chưa chấm sao";
+        const type = review.kind === "DISH" ? `Đánh giá món · ${esc(review.menuItemName || "Món ăn")}` : "Đánh giá trải nghiệm";
+        const reaction = review.reaction === "LIKE" ? '<span class="customer-review-reaction liked">♥ Đã thả tim</span>' : review.reaction === "DISLIKE" ? '<span class="customer-review-reaction">♡ Chưa thích</span>' : "";
+        const responses = (review.responses || []).map((item) => `<div class="customer-review-response"><b>Bếp Nhà · Phản hồi từ quản lý</b><p>${esc(item.message)}</p></div>`).join("");
+        const scores = review.kind === "EXPERIENCE" ? `<div class="customer-review-scores">${review.foodRating ? `<span>Món ăn ${review.foodRating}/5</span>` : ""}${review.serviceRating ? `<span>Phục vụ ${review.serviceRating}/5</span>` : ""}${review.ambienceRating ? `<span>Không gian ${review.ambienceRating}/5</span>` : ""}</div>` : "";
+        return `<article class="customer-review-card"><div class="customer-review-meta"><span>${type}</span><time>${esc(new Date(review.createdAt).toLocaleDateString("vi-VN", { day: "2-digit", month: "short", year: "numeric" }))}</time></div><div class="customer-review-rating"><span class="customer-review-stars" aria-label="${rating} trên 5 sao">${stars}</span>${reaction}</div>${scores}<p class="customer-review-comment">${review.comment ? esc(review.comment) : "Khách đã gửi đánh giá sao."}</p>${responses}</article>`;
+      }).join("");
+    } catch {
+      list.innerHTML = '<p class="customer-reviews-empty">Chưa thể tải đánh giá lúc này.</p>';
+    }
+  }
+  loadCustomerReviews();
   const bookingResult = $("#booking-result");
   const showBookingConfirmation = (result, guest) => {
     const time = result.startAt

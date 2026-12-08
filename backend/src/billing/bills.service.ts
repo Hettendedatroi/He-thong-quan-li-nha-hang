@@ -579,7 +579,11 @@ export class BillsService {
     });
     const { session, ...rest } = bill;
     this.emit(bill.branchId, session.token, rest);
-    return this.present(rest, user);
+    const presented = this.present(rest, user);
+    if (rest.status !== 'PAID') return presented;
+    const webUrl = process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173';
+    const reviewUrl = `${webUrl.replace(/\/$/, '')}/review.html?token=${encodeURIComponent(session.token)}&billId=${rest.id}`;
+    return { ...presented, reviewUrl, reviewQrCode: await QRCode.toDataURL(reviewUrl, { width: 320, margin: 1 }) };
   }
 
   private emit(branchId: number, sessionToken: string, bill: { id: number; code: string; status: string; total: number; paidAmount: number }) {

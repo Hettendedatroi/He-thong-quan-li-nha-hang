@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#ffffff" />
     <title>Bếp Nhà | Đặt bàn và gọi món</title>
-    <link rel="stylesheet" href="css/restaurant.css?v=20261110-1" />
+    <link rel="stylesheet" href="css/restaurant.css?v=20261129-2" />
   </head>
   <body>
     <header class="site-header">
@@ -133,6 +133,16 @@
           </div>
         </aside>
       </section>
+      <section class="customer-reviews" aria-labelledby="customer-reviews-title">
+        <div class="customer-reviews-heading">
+          <span class="eyebrow">CẢM NHẬN TỪ THỰC KHÁCH</span>
+          <h2 id="customer-reviews-title">Khách hàng nói gì về Bếp Nhà?</h2>
+          <p>Những đánh giá và phản hồi công khai từ các bữa ăn tại nhà hàng.</p>
+        </div>
+        <div id="customer-reviews-list" class="customer-reviews-list" aria-live="polite">
+          <p class="customer-reviews-empty">Đang tải đánh giá…</p>
+        </div>
+      </section>
     </main>
     <dialog class="booking-confirmation" id="booking-result" aria-labelledby="booking-result-title">
       <div class="booking-confirmation-card">
@@ -154,6 +164,6 @@
       </div>
     </dialog>
     <div class="toast" id="toast"></div>
-    <script src="js/restaurant.js?v=20261110-1"></script>
+    <script src="js/restaurant.js?v=20261129-2"></script>
   </body>
 </html>

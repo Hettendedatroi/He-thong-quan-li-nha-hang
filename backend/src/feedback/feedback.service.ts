@@ -104,25 +104,25 @@ export class FeedbackService {
     const lowRating = dto.rating <= LOW_RATING;
     const feedback = await this.prisma.feedback
       .create({
-      data: {
-        billId: bill.id,
-        branchId: bill.branchId,
-        customerId: dto.isAnonymous ? null : (user?.id ?? bill.customerId ?? session.customerId),
-        staffId: bill.createdById,
-        isAnonymous: !!dto.isAnonymous,
-        rating: dto.rating,
-        foodRating: dto.foodRating,
-        serviceRating: dto.serviceRating,
-        ambienceRating: dto.ambienceRating,
-        comment: dto.comment,
-        photos: dto.photos ?? [],
-        contactEmail: dto.contactEmail,
-        wantsResponse: dto.wantsResponse ?? !!dto.contactEmail,
-        // Đánh giá thấp tự gắn cờ để quản lý theo dõi (FR-MGR-13)
-        ...(lowRating ? { isFlagged: true, status: 'FLAGGED', flagNote: 'Tự động: đánh giá thấp' } : {}),
-      },
-      include: FEEDBACK_INCLUDE,
-    })
+        data: {
+          billId: bill.id,
+          branchId: bill.branchId,
+          customerId: dto.isAnonymous ? null : (user?.id ?? bill.customerId ?? session.customerId),
+          staffId: bill.createdById,
+          isAnonymous: !!dto.isAnonymous,
+          rating: dto.rating,
+          foodRating: dto.foodRating,
+          serviceRating: dto.serviceRating,
+          ambienceRating: dto.ambienceRating,
+          comment: dto.comment,
+          photos: dto.photos ?? [],
+          contactEmail: dto.contactEmail,
+          wantsResponse: dto.wantsResponse ?? !!dto.contactEmail,
+          // Đánh giá thấp tự gắn cờ để quản lý theo dõi (FR-MGR-13)
+          ...(lowRating ? { isFlagged: true, status: 'FLAGGED', flagNote: 'Tự động: đánh giá thấp' } : {}),
+        },
+        include: FEEDBACK_INCLUDE,
+      })
       .catch(conflictAs('Hóa đơn này đã được đánh giá và đã khóa'));
     this.realtime.toBranchStaff(bill.branchId, 'feedback.created', this.presentFeedback(feedback));
     return this.presentFeedback(feedback);
@@ -245,6 +245,70 @@ export class FeedbackService {
     ]
       .sort((a, b2) => b2.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, limit);
+  }
+
+  /** Public, read-only review wall for the customer booking page. */
+  async publicLatest(branchId = 1, limit = 8) {
+    const safeLimit = Math.max(1, Math.min(20, limit));
+    const [feedback, dishReviews] = await Promise.all([
+      this.prisma.feedback.findMany({
+        where: { branchId },
+        select: {
+          id: true,
+          rating: true,
+          foodRating: true,
+          serviceRating: true,
+          ambienceRating: true,
+          comment: true,
+          createdAt: true,
+          responses: {
+            where: { isPublic: true },
+            select: { message: true, createdAt: true },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: safeLimit,
+      }),
+      this.prisma.dishReview.findMany({
+        where: {
+          isHidden: false,
+          session: { branchId },
+          OR: [{ rating: { not: null } }, { reaction: { not: null } }, { comment: { not: null } }],
+        },
+        select: {
+          id: true,
+          rating: true,
+          reaction: true,
+          comment: true,
+          createdAt: true,
+          menuItem: { select: { name: true } },
+          responses: {
+            where: { isPublic: true },
+            select: { message: true, createdAt: true },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: safeLimit,
+      }),
+    ]);
+
+    return [
+      ...feedback.map((item) => ({ kind: 'EXPERIENCE' as const, ...item })),
+      ...dishReviews.map((item) => ({
+        kind: 'DISH' as const,
+        id: item.id,
+        rating: item.rating,
+        reaction: item.reaction,
+        comment: item.comment,
+        createdAt: item.createdAt,
+        menuItemName: item.menuItem.name,
+        responses: item.responses,
+      })),
+    ]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, safeLimit);
   }
 
   async get(user: AuthUser, id: number) {

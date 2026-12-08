@@ -179,6 +179,24 @@ h3 {
   grid-template-columns: 1.5fr 0.8fr;
   gap: 24px;
 }
+.customer-reviews { margin-top: 64px; }
+.customer-reviews-heading { max-width: 680px; margin: 0 auto 26px; text-align: center; }
+.customer-reviews-heading h2 { margin: 10px 0; color: var(--ink); font: 600 clamp(27px, 4vw, 38px)/1.15 "Playfair Display", serif; }
+.customer-reviews-heading > p { color: var(--muted); line-height: 1.6; }
+.customer-reviews-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.customer-review-card { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); }
+.customer-review-meta,.customer-review-rating { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.customer-review-meta { color: var(--muted); font-size: 12px; }
+.customer-review-stars { color: #d6953a; font-size: 18px; letter-spacing: .05em; font-weight: 750; }
+.customer-review-reaction { padding: 4px 9px; border-radius: 999px; background: var(--mint); color: var(--muted); font-size: 12px; font-weight: 700; }
+.customer-review-reaction.liked { background: #fce8ed; color: #b42345; }
+.customer-review-scores { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.customer-review-scores span { padding: 4px 8px; border-radius: 7px; background: var(--mint); color: var(--green); font-size: 11px; }
+.customer-review-comment { margin: 12px 0 0; color: var(--ink); line-height: 1.6; white-space: pre-wrap; }
+.customer-review-response { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--green); border-radius: 5px 10px 10px 5px; background: var(--mint); }
+.customer-review-response b { color: var(--green); font-size: 12px; }
+.customer-review-response p { margin: 5px 0 0; color: var(--ink); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.customer-reviews-empty { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--line); border-radius: 14px; color: var(--muted); text-align: center; }
 .panel,
 .mini-panel {
   background: var(--paper);
