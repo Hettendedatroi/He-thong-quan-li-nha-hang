@@ -66,7 +66,7 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionCode, string> = {
   'shift.monitor': 'Giám sát hoạt động ca',
   'shift_report.submit': 'Gửi báo cáo cuối ca',
   'feedback.view': 'Xem đánh giá của khách',
-  'feedback.respond': 'Phản hồi / gắn cờ đánh giá',
+  'feedback.respond': 'Phản hồi, gắn cờ và xóa bình luận không phù hợp',
   'report.view': 'Xem báo cáo thống kê',
   'report.export': 'Xuất báo cáo Excel / PDF, lập lịch gửi báo cáo',
   'staff.manage': 'Quản lý nhân viên, phân ca, chấm công',

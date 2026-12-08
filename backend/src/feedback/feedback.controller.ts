@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { PERMISSIONS } from '../common/constants/permissions';
 import { CurrentUser, Public, RequirePermissions } from '../common/decorators';
@@ -84,6 +84,12 @@ export class FeedbackController {
     return this.feedback.respondDishReview(user, id, dto);
   }
 
+  @Delete('dish-reviews/:id/comment')
+  @RequirePermissions(PERMISSIONS.FEEDBACK_RESPOND)
+  removeDishReviewComment(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.feedback.removeDishReviewComment(user, id);
+  }
+
   @Patch('dish-reviews/:id/visibility')
   @RequirePermissions(PERMISSIONS.FEEDBACK_RESPOND)
   hideDishReview(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: HideReviewDto) {
@@ -101,6 +107,12 @@ export class FeedbackController {
   @RequirePermissions(PERMISSIONS.FEEDBACK_RESPOND)
   respond(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: RespondFeedbackDto) {
     return this.feedback.respond(user, id, dto);
+  }
+
+  @Delete(':id/comment')
+  @RequirePermissions(PERMISSIONS.FEEDBACK_RESPOND)
+  removeComment(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.feedback.removeComment(user, id);
   }
 
   /** FR-MGR-13 */

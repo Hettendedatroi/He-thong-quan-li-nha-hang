@@ -381,7 +381,8 @@
         const details = !dish ? `<div class="review-scores">${item.foodRating ? `<span>Món ${item.foodRating}/5</span>` : ""}${item.serviceRating ? `<span>Phục vụ ${item.serviceRating}/5</span>` : ""}${item.ambienceRating ? `<span>Không gian ${item.ambienceRating}/5</span>` : ""}</div>` : "";
         const responses = (item.responses || []).map((response) => `<div class="review-response"><b>${esc(response.responder?.fullName || "Nhà hàng")}</b><p>${esc(response.message)}</p></div>`).join("");
         const reply = can("feedback.respond") ? `<form class="review-reply-form" data-review-reply data-review-kind="${kind}" data-review-id="${item.id}"><label>Phản hồi công khai<textarea name="message" maxlength="2000" rows="2" required placeholder="Viết phản hồi cho khách…"></textarea></label><button class="action" type="submit">Gửi phản hồi</button></form>` : "";
-        return `<article class="review-card"><div class="review-card-top"><div><b>${esc(who)}</b><small>${where}</small></div><time>${esc(new Date(createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }))}</time></div><div class="review-rating"><span class="review-stars" aria-label="${rating} trên 5 sao">${stars}</span>${reaction}<span class="badge">${dish ? "Đánh giá món" : "Trải nghiệm"}</span></div>${details}${item.comment ? `<p class="review-comment">${esc(item.comment)}</p>` : '<p class="muted review-comment">Khách không để lại nhận xét.</p>'}${responses ? `<div class="review-responses">${responses}</div>` : ""}${reply}</article>`;
+        const removeComment = can("feedback.respond") && item.comment ? `<button class="action danger" type="button" data-review-delete data-review-kind="${kind}" data-review-id="${item.id}">Xóa bình luận</button>` : "";
+        return `<article class="review-card"><div class="review-card-top"><div><b>${esc(who)}</b><small>${where}</small></div><time>${esc(new Date(createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }))}</time></div><div class="review-rating"><span class="review-stars" aria-label="${rating} trên 5 sao">${stars}</span>${reaction}<span class="badge">${dish ? "Đánh giá món" : "Trải nghiệm"}</span></div>${details}${item.comment ? `<p class="review-comment">${esc(item.comment)}</p>` : '<p class="muted review-comment">Khách không để lại nhận xét.</p>'}${responses ? `<div class="review-responses">${responses}</div>` : ""}${reply}${removeComment}</article>`;
       }).join("");
       const reviewPanel = can("feedback.view") ? `<section class="panel dashboard-reviews"><div class="account-toolbar"><div><h2>Đánh giá của khách</h2><p class="muted">Đánh giá mới nhất · Có thể trả lời trực tiếp tại đây.</p></div><button class="quiet" type="button" data-refresh-reviews>↻ Cập nhật</button></div><div class="review-list">${feedbackRows || '<p class="empty">Chưa có đánh giá nào.</p>'}</div></section>` : "";
       app.innerHTML = `<div class="panel"><div class="account-toolbar"><div><h2>Hiệu quả kinh doanh</h2><p class="muted">${esc(from)} – ${esc(to)}</p></div><select id="dashboard-period" aria-label="Kỳ báo cáo"><option value="day" ${period === "day" ? "selected" : ""}>Ngày</option><option value="week" ${period === "week" ? "selected" : ""}>Tuần</option><option value="month" ${period === "month" ? "selected" : ""}>Tháng</option></select></div><div class="grid"><div class="card metric"><span>Doanh thu · ${label}</span><strong>${money(s.revenue)}</strong></div><div class="card metric"><span>Hóa đơn đã thanh toán</span><strong>${s.bills || 0}</strong></div></div></div><div class="panel"><h2>Doanh thu ${label}</h2><div class="revenue-strip">${series.map((x) => `<span title="${esc(x.period)}: ${money(x.revenue)}" style="--bar:${Math.max(4, Number(x.revenue || 0) / max * 100)}%"><i></i><small>${esc(x.period)}</small></span>`).join("") || '<p class="empty">Chưa có dữ liệu doanh thu.</p>'}</div></div><div class="panel"><h2>10 món bán chạy nhất</h2>${table(["#", "Món", "Số lượng", "Doanh thu"], (dishes.topOrdered || []).map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td>${x.quantity}</td><td>${money(x.revenue)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">Chưa có dữ liệu món bán.</td></tr>')}</div>${reviewPanel}`;
@@ -397,6 +398,16 @@
           await api(kind === "DISH" ? `/feedback/dish-reviews/${id}/respond` : `/feedback/${id}/respond`, { method: "POST", body: JSON.stringify({ message, isPublic: true }) });
           toast("Đã gửi phản hồi cho khách"); responseCache.clear(); await load();
         } catch (error) { toast(error.message); button.disabled = false; button.textContent = "Gửi phản hồi"; }
+      }));
+      $$('[data-review-delete]').forEach((button) => button.addEventListener("click", async () => {
+        const kind = button.dataset.reviewKind, id = button.dataset.reviewId;
+        if (!confirm("Xóa bình luận không phù hợp này? Phần đánh giá sao vẫn được giữ.")) return;
+        button.disabled = true;
+        try {
+          const path = kind === "DISH" ? `/feedback/dish-reviews/${id}/comment` : `/feedback/${id}/comment`;
+          await api(path, { method: "DELETE" });
+          toast("Đã xóa bình luận; đánh giá sao vẫn được giữ"); responseCache.clear(); await load();
+        } catch (error) { toast(error.message); button.disabled = false; }
       }));
     };
     await load();

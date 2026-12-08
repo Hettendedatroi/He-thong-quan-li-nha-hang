@@ -357,6 +357,25 @@ export class FeedbackService {
     return response;
   }
 
+  /** Remove only the customer-written comment; keep the rating and review history. */
+  async removeComment(user: AuthUser, id: number) {
+    const feedback = await this.prisma.feedback.findUnique({ where: { id } });
+    if (!feedback) throw new NotFoundException('Không tìm thấy đánh giá');
+    assertBranchAccess(user, feedback.branchId);
+    const updated = await this.prisma.feedback.update({ where: { id }, data: { comment: null } });
+    await this.audit.log({ userId: user.id, action: 'feedback.comment_remove', entity: 'Feedback', entityId: id });
+    return { id: updated.id, comment: updated.comment };
+  }
+
+  async removeDishReviewComment(user: AuthUser, id: number) {
+    const review = await this.prisma.dishReview.findUnique({ where: { id }, include: { session: true } });
+    if (!review) throw new NotFoundException('Không tìm thấy đánh giá món');
+    if (review.session) assertBranchAccess(user, review.session.branchId);
+    const updated = await this.prisma.dishReview.update({ where: { id }, data: { comment: null } });
+    await this.audit.log({ userId: user.id, action: 'dish_review.comment_remove', entity: 'DishReview', entityId: id });
+    return { id: updated.id, comment: updated.comment };
+  }
+
   /** FR-MGR-13: gắn cờ đánh giá tiêu cực để theo dõi */
   async flag(user: AuthUser, id: number, flagged: boolean, note?: string) {
     const f = await this.prisma.feedback.findUnique({ where: { id } });
