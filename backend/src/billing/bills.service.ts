@@ -5,7 +5,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Bill, Prisma, User } from '@prisma/client';
+import * as QRCode from 'qrcode';
 import { normalizePhone } from '../auth/auth.service';
 import { PERMISSIONS } from '../common/constants/permissions';
 import type { AuthUser } from '../common/types/auth-user';
@@ -13,9 +15,10 @@ import { hasPermission } from '../common/types/auth-user';
 import { assertBranchAccess, scopeBranch } from '../common/utils/branch-scope';
 import { prefixedCode } from '../common/utils/codes';
 import { paged, toSkipTake } from '../common/utils/pagination';
-import { parseDateRange } from '../common/utils/time';
+import { addDays, parseDateRange } from '../common/utils/time';
 import { AuditService } from '../core/audit.service';
 import { CryptoService } from '../core/crypto.service';
+import { REVIEW_WINDOW_DAYS } from '../feedback/feedback.service';
 import { SettingsService } from '../core/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PromotionsService } from '../promotions/promotions.service';
@@ -80,6 +83,7 @@ export class BillsService {
     private readonly realtime: RealtimeService,
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
+    private readonly config: ConfigService,
   ) {}
 
   /** Tạo (hoặc tạo lại) hóa đơn cuối cho phiên bàn */
@@ -484,6 +488,37 @@ export class BillsService {
     ]);
     await this.audit.log({ userId: user.id, action: 'bill.refund', entity: 'Bill', entityId: billId, data: dto });
     return this.getAndEmit(user, bill.parentBillId ?? billId);
+  }
+
+  /**
+   * US-5, US-8 (bổ sung 28/11): mã QR in trên hóa đơn đã thanh toán, khách quét để đánh giá bữa ăn.
+   * Dùng được cả khi khách không tự quét QR bàn (nhân viên gọi món hộ). Chỉ cấp khi bàn đã thanh toán xong,
+   * nên mã không dùng để gọi thêm món được.
+   */
+  async reviewQr(user: AuthUser, id: number) {
+    const bill = await this.prisma.bill.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        branchId: true,
+        status: true,
+        session: { select: { token: true, status: true, closedAt: true } },
+      },
+    });
+    if (!bill) throw new NotFoundException('Không tìm thấy hóa đơn');
+    assertBranchAccess(user, bill.branchId);
+    const { session } = bill;
+    if (!['PAID', 'SPLIT'].includes(bill.status) || session.status !== 'CLOSED' || !session.closedAt) {
+      throw new BadRequestException('Hóa đơn chưa thanh toán xong nên chưa có mã đánh giá');
+    }
+    const expiresAt = addDays(session.closedAt, REVIEW_WINDOW_DAYS);
+    if (expiresAt < new Date()) {
+      throw new BadRequestException(`Đã quá ${REVIEW_WINDOW_DAYS} ngày kể từ bữa ăn, không thể đánh giá`);
+    }
+    const webUrl = this.config.get<string>('PUBLIC_WEB_URL') ?? 'http://localhost:5173';
+    const url = `${webUrl.replace(/\/$/, '')}/review?session=${encodeURIComponent(session.token)}`;
+    return { billId: bill.id, code: bill.code, url, expiresAt, qrDataUrl: await QRCode.toDataURL(url, { width: 320 }) };
   }
 
   async get(user: AuthUser, id: number) {

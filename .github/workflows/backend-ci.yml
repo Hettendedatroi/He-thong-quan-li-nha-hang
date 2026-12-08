@@ -60,7 +60,7 @@ jobs:
           npx prisma migrate deploy
           npx prisma db seed
 
-      - name: Smoke test và kiểm thử theo AC Sprint 1 + 2 + 3
+      - name: Smoke test và kiểm thử theo AC Sprint 1 - 4
         run: |
           PORT=3000 node dist/main &
           for i in $(seq 1 30); do

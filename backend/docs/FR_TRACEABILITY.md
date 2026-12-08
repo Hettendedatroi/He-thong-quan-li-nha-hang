@@ -160,7 +160,7 @@ Các quy tắc dưới đây đi theo Acceptance Criteria trong `Productbacklog.
 | US-8 AC1, AC3 | Món đã nằm trong hóa đơn không đổi / hủy được; đổi số lượng trước khi lập hóa đơn thì tính lại giảm giá | `OrdersService.assertNotBilled`, `OrdersService.updateItem` |
 | DoD A-03, A-04 | Lỗi dữ liệu đầu vào báo bằng tiếng Việt, mỗi trường một câu | `common/validation/validation-exception.factory.ts` |
 | NFR-03 | Giới hạn đăng nhập theo IP thật của từng khách sau proxy, không lách được bằng `X-Forwarded-For` giả | `TRUST_PROXY_HOPS`, `main.ts` |
-| DoD A-01, F-03, F-04 | Kiểm thử theo AC Sprint 1, 2 và 3 (kèm hồi quy) | `npm run test:e2e`, `test/sprint1.e2e.mjs`, `test/sprint2.e2e.mjs`, `test/sprint3.e2e.mjs`, `docs/SPRINT_MAP.md` |
+| DoD A-01, F-03, F-04 | Kiểm thử theo AC Sprint 1 - 4 (kèm hồi quy) | `npm run test:e2e`, `test/sprint1.e2e.mjs` … `test/sprint4.e2e.mjs`, `docs/SPRINT_MAP.md` |
 | US-17 AC2, US-1 AC1 | QR mở trang thực đơn `{PUBLIC_WEB_URL}/menu?table={qrToken}`; trang gọi `POST /public/tables/{qrToken}/session` để lấy số bàn | `BranchesService.tableQr`; `nginx.conf` (`try_files $uri $uri.html`) |
 | US-17 AC1 | Số bàn trùng báo `Số bàn "X" đã tồn tại` (409), kể cả khi sửa bàn | `BranchesService.assertTableCodeFree` |
 | US-18 AC1 | Quản lý tạo / gán được vai trò Phục vụ, Bếp, Quản lý; không gán được vai trò quản trị | `DELEGABLE_PERMISSIONS`, `UsersService.assertCanGrant` |
@@ -170,3 +170,9 @@ Các quy tắc dưới đây đi theo Acceptance Criteria trong `Productbacklog.
 | US-8, BUG-02 | Giảm giá tay lớn hơn số tiền còn lại của hóa đơn bị từ chối (400), không còn âm thầm đưa hóa đơn về 0đ | `BillsService.compute` |
 | US-13, BUG-05 | Hàng đợi Bếp chỉ gồm đơn của bàn còn mở; thanh toán xong phát `kitchen.queue-updated`; lập hóa đơn khi còn món chưa phục vụ trả `unservedItems` + `warning` | `KitchenService.queue`, `TableSessionsService.close`, `BillsService.generate` |
 | DoD A-03 | Ô đúng/sai chỉ nhận `true`/`false` (hoặc chữ "true"/"false", "1"/"0"); giá trị khác bị từ chối thay vì bị đổi thành `true` | `ToBoolean` (`common/decorators`) trên mọi `@IsBoolean` |
+| US-11 AC1 | `GET /reservations?status=PENDING` (hoặc CONFIRMED) xếp theo giờ hẹn, sớm trước; không lọc trạng thái thì mới nhất trước | `ReservationsService.list` |
+| US-11 AC2 | Từ chối bắt buộc lý do; lý do chỉ có khoảng trắng bị từ chối | `RejectReservationDto` |
+| US-5 AC3, DoD B-06 | Gửi đánh giá món / đánh giá hóa đơn trùng (kể cả cùng lúc) trả 409 kèm câu tiếng Việt | `FeedbackService.createDishReview`, `createFeedback` |
+| US-5, US-8 (bổ sung 28/11) | Hóa đơn đã thanh toán có mã QR đánh giá: `GET /bills/{id}/review-qr` trả `url` (`PUBLIC_WEB_URL/review?session=...`), `qrDataUrl`, `expiresAt` (7 ngày). Khách không tự quét QR bàn vẫn đánh giá được; mã không gọi thêm món được (410) | `BillsService.reviewQr` |
+| US-20 AC2 | Phản hồi công khai của quản lý hiện dưới đánh giá món, cả ở màn quản lý và ở `GET /public/sessions/{token}/feedback` của khách | `FeedbackService.forSession` |
+| US-6 | Đưa ra khỏi Sprint 4 (Sprint Backlog: Bị chặn). API đăng ký / đăng nhập / lịch sử khách giữ nguyên | `auth`, `customers` |

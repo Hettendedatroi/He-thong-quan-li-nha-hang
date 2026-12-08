@@ -369,11 +369,13 @@ export class ReservationsService {
           }
         : {}),
     };
+    // US-11 AC1: lượt đang chờ / đã xác nhận xếp theo giờ hẹn, sớm trước; xem toàn bộ lịch sử thì mới nhất trước
+    const upcoming = q.status === 'PENDING' || q.status === 'CONFIRMED';
     const [items, total] = await Promise.all([
       this.prisma.reservation.findMany({
         where,
         include: INCLUDE_FULL,
-        orderBy: [{ startAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: upcoming ? [{ startAt: 'asc' }, { createdAt: 'asc' }] : [{ startAt: 'desc' }, { createdAt: 'desc' }],
         ...toSkipTake(q.page, q.limit),
       }),
       this.prisma.reservation.count({ where }),

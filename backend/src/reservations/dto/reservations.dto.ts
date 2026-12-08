@@ -1,4 +1,5 @@
 import { ReservationStatus } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -184,8 +185,11 @@ export class ConfirmReservationDto {
 }
 
 export class RejectReservationDto {
+  /** US-11 AC2: bắt buộc lý do; chỉ có khoảng trắng coi như chưa nhập */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Vui lòng nhập lý do từ chối' })
+  @MaxLength(300)
   reason: string;
 }
 
