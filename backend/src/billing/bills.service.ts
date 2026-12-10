@@ -504,6 +504,7 @@ export class BillsService {
         code: true,
         branchId: true,
         status: true,
+        parentBillId: true,
         session: { select: { token: true, status: true, closedAt: true } },
       },
     });
@@ -517,9 +518,15 @@ export class BillsService {
     if (expiresAt < new Date()) {
       throw new BadRequestException(`Đã quá ${REVIEW_WINDOW_DAYS} ngày kể từ bữa ăn, không thể đánh giá`);
     }
+    // Trang review.html đánh giá theo hóa đơn gốc (hóa đơn tách dùng mã đánh giá của hóa đơn gốc)
+    const url = this.reviewUrl(session.token, bill.parentBillId ?? bill.id);
+    return { billId: bill.id, code: bill.code, url, expiresAt, qrDataUrl: await QRCode.toDataURL(url, { width: 320, margin: 1 }) };
+  }
+
+  /** Đường dẫn trang đánh giá in trên hóa đơn; trang review.html đọc `token` và `billId` */
+  private reviewUrl(sessionToken: string, billId: number) {
     const webUrl = this.config.get<string>('PUBLIC_WEB_URL') ?? 'http://localhost:5173';
-    const url = `${webUrl.replace(/\/$/, '')}/review?session=${encodeURIComponent(session.token)}`;
-    return { billId: bill.id, code: bill.code, url, expiresAt, qrDataUrl: await QRCode.toDataURL(url, { width: 320 }) };
+    return `${webUrl.replace(/\/$/, '')}/review.html?token=${encodeURIComponent(sessionToken)}&billId=${billId}`;
   }
 
   async get(user: AuthUser, id: number) {
@@ -582,8 +589,7 @@ export class BillsService {
     this.emit(bill.branchId, session.token, rest);
     const presented = this.present(rest, user);
     if (rest.status !== 'PAID') return presented;
-    const webUrl = process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173';
-    const reviewUrl = `${webUrl.replace(/\/$/, '')}/review.html?token=${encodeURIComponent(session.token)}&billId=${rest.id}`;
+    const reviewUrl = this.reviewUrl(session.token, rest.id);
     return { ...presented, reviewUrl, reviewQrCode: await QRCode.toDataURL(reviewUrl, { width: 320, margin: 1 }) };
   }
 

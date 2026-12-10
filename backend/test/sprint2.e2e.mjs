@@ -245,6 +245,7 @@ async function main() {
   // Lập lại hóa đơn cho bàn A rồi thanh toán
   const bill2 = await call('POST', '/bills', { token: waiter, body: { sessionId: A.id } });
   expectStatus('US-8 AC1', 'Lập lại hóa đơn bao gồm món mới', bill2, 201);
+  check('US-8 (T30)', 'Cập nhật hóa đơn giữ nguyên mã hóa đơn', !!b.code && bill2.data?.code === b.code, `${b.code} -> ${bill2.data?.code}`);
   const allItems = (await call('GET', A.S)).data.orders.flatMap((o) => o.items);
   check('DoD A-06', 'Hóa đơn gồm tất cả món chưa hủy', bill2.data.lines.length === allItems.filter((i) => i.status !== 'CANCELLED').length);
 
@@ -255,7 +256,8 @@ async function main() {
   expectStatus('US-8 AC2', 'Xác nhận thanh toán tiền mặt', pay, 201);
   check('US-8 AC2', 'Hóa đơn thành Đã thanh toán, thối tiền đúng', pay.data.bill?.status === 'PAID' && pay.data.change === 50000);
   const fp = (await call('GET', '/tables/floor-plan', { token: waiter })).data.zones.flatMap((z) => z.tables);
-  check('US-8 AC2', 'Bàn chuyển Đang dọn dẹp', fp.find((t) => t.id === T1.id)?.status === 'CLEANING');
+  // Nhóm đã bỏ bước Đang dọn dẹp: thanh toán xong bàn về Trống ngay để đón khách mới
+  check('US-8 AC2', 'Thanh toán xong bàn về Trống', fp.find((t) => t.id === T1.id)?.status === 'AVAILABLE', fp.find((t) => t.id === T1.id)?.status);
   check('DoD B-05', 'Ghi nhật ký thanh toán', (await prisma.auditLog.count({ where: { action: 'payment.confirm', entityId: String(bill2.data.id) } })) === 1);
 
   expectRejected('US-8 AC3', 'Hóa đơn đã trả không thu thêm được', await call('POST', `/bills/${bill2.data.id}/payments`, { token: waiter, body: { method: 'CASH', amount: 1000 } }));

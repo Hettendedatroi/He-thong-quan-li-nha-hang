@@ -136,7 +136,7 @@ Các quy tắc dưới đây đi theo Acceptance Criteria trong `Productbacklog.
 | US-6 AC1 | Đăng ký bắt buộc email duy nhất | `RegisterDto.email` |
 | US-6, US-18 | Mật khẩu ≥ 8 ký tự | `MIN_PASSWORD_LENGTH` trong `auth/dto/auth.dto.ts` |
 | US-7, US-18 | Nhân viên đăng nhập bằng tên đăng nhập duy nhất | Cột `User.username`, `AuthService.login`, `POST /admin/users` (`username`) |
-| US-9 AC1 | Bàn chỉ có 4 trạng thái Trống / Đang có khách / Đã đặt / Đang dọn dẹp; quét QR **không** đổi trạng thái, **đơn đầu tiên** chuyển bàn sang Đang có khách; phục vụ chuyển Đang dọn dẹp → Trống | Enum `TableStatus` (migration `remove_table_ready_status`), `TableSessionsService.markOccupied` gọi trong `OrdersService.createOrder`, `ALLOWED_TRANSITIONS` trong `tables.service.ts` |
+| US-9 AC1 | Sơ đồ bàn hiển thị Trống / Đang có khách (đã bỏ Đang dọn dẹp, xem dòng quyết định 10/12); quét QR **không** đổi trạng thái, **đơn đầu tiên** chuyển bàn sang Đang có khách | `TableSessionsService.markOccupied` gọi trong `OrdersService.createOrder`, `TablesService.floorPlan` |
 | US-9 AC2 | Thông báo cho phục vụ (đơn mới, yêu cầu phục vụ, món sẵn sàng) có số bàn + loại sự kiện, mới nhất trước, bộ đếm chưa đọc | `NotificationsService.notifyBranchStaff`; `GET /me/notifications`, `GET /me/notifications/unread-count`; socket `notification` |
 | US-9 AC3 | Phục vụ đánh dấu đơn Sẵn sàng → Đã phục vụ | `POST /orders/{id}/serve` (cả đơn), `POST /order-items/{id}/serve` (từng món) |
 | US-10 | Phục vụ chọn bàn để gọi hộ; đơn ghi "phục vụ tạo" + tên | `POST /orders` (`tableId`); `source = WAITER`, `createdBy` / `createdByWaiter` trên KDS |
@@ -173,6 +173,10 @@ Các quy tắc dưới đây đi theo Acceptance Criteria trong `Productbacklog.
 | US-11 AC1 | `GET /reservations?status=PENDING` (hoặc CONFIRMED) xếp theo giờ hẹn, sớm trước; không lọc trạng thái thì mới nhất trước | `ReservationsService.list` |
 | US-11 AC2 | Từ chối bắt buộc lý do; lý do chỉ có khoảng trắng bị từ chối | `RejectReservationDto` |
 | US-5 AC3, DoD B-06 | Gửi đánh giá món / đánh giá hóa đơn trùng (kể cả cùng lúc) trả 409 kèm câu tiếng Việt | `FeedbackService.createDishReview`, `createFeedback` |
-| US-5, US-8 (bổ sung 28/11) | Hóa đơn đã thanh toán có mã QR đánh giá: `GET /bills/{id}/review-qr` trả `url` (`PUBLIC_WEB_URL/review?session=...`), `qrDataUrl`, `expiresAt` (7 ngày). Khách không tự quét QR bàn vẫn đánh giá được; mã không gọi thêm món được (410) | `BillsService.reviewQr` |
+| US-5, US-8 (bổ sung 28/11) | Hóa đơn đã thanh toán có mã QR đánh giá: `GET /bills/{id}/review-qr` trả `url` (`PUBLIC_WEB_URL/review.html?token=...&billId=...`, cùng đường dẫn `reviewUrl` trả về khi thanh toán xong), `qrDataUrl`, `expiresAt` (7 ngày). Khách không tự quét QR bàn vẫn đánh giá được; mã không gọi thêm món được (410) | `BillsService.reviewQr` |
 | US-20 AC2 | Phản hồi công khai của quản lý hiện dưới đánh giá món, cả ở màn quản lý và ở `GET /public/sessions/{token}/feedback` của khách | `FeedbackService.forSession` |
 | US-6 | Đưa ra khỏi Sprint 4 (Sprint Backlog: Bị chặn). API đăng ký / đăng nhập / lịch sử khách giữ nguyên | `auth`, `customers` |
+| US-8, kiểm thử lần 7 T30 | Bấm "Cập nhật hóa đơn" (lập lại hóa đơn chưa thu tiền) giữ nguyên mã hóa đơn | `BillsService.generate` |
+| US-16, kiểm thử lần 7 T09 | Không tạo / đổi tên danh mục trùng tên với danh mục đã có (không phân biệt hoa thường, bỏ khoảng trắng đầu cuối) → 409 "Danh mục \"...\" đã tồn tại" | `MenuService.assertUniqueCategoryName` |
+| US-4 AC4 (nhóm quyết định 10/12) | Khách chỉ tự sửa / hủy được lượt **Chờ xác nhận** và trước giờ hẹn ít nhất 2 giờ; lượt Đã xác nhận phải liên hệ nhà hàng (400 kèm hướng dẫn). **PB US-4 AC4 cần PO cập nhật theo** | `ReservationsService.assertModifiable` |
+| US-8 AC2, US-9 AC1/AC4 (nhóm quyết định 10/12) | **Bỏ bước Đang dọn dẹp**: thanh toán / chuyển bàn / tách gộp → bàn về Trống ngay. Sơ đồ bàn hiển thị Trống / Đang có khách; bàn có lượt đặt đã xác nhận hiện Đang có khách kèm giờ hẹn, tên khách (`upcomingReservation`). **PB US-8 AC2, US-9 AC1, AC4, DoD A-05, D-01 cần PO cập nhật theo** | `TableSessionsService.close`, `TablesService.floorPlan` |
