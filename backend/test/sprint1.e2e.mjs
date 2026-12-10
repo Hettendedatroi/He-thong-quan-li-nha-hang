@@ -35,9 +35,12 @@ const uniq = Date.now().toString(36);
 
 async function main() {
   section('Chuẩn bị');
-  const manager = await signIn('manager');
-  const waiter = await signIn('waiter1');
-  const kitchen = await signIn('kitchen');
+  const managerLogin = await signInRaw('manager');
+  const waiterLogin = await signInRaw('waiter1');
+  const kitchenLogin = await signInRaw('kitchen');
+  const manager = managerLogin.data?.accessToken;
+  const waiter = waiterLogin.data?.accessToken;
+  const kitchen = kitchenLogin.data?.accessToken;
   if (!manager || !waiter || !kitchen) throw new Error('Không đăng nhập được tài khoản seed');
 
   // ------------------------------------------------------------------ US-15
@@ -64,10 +67,10 @@ async function main() {
 
   // ------------------------------------------------------------------ US-7
   section('US-7: đăng nhập nhân viên');
-  for (const [id, role] of [['manager', 'MANAGER'], ['waiter1', 'WAITER'], ['kitchen', 'KITCHEN']]) {
-    const r = await signInRaw(id);
+  for (const [id, role, r] of [['manager', 'MANAGER', managerLogin], ['waiter1', 'WAITER', waiterLogin], ['kitchen', 'KITCHEN', kitchenLogin]]) {
     check('US-7 AC1', `Đăng nhập ${id} trả về vai trò ${role}`, [200, 201].includes(r.status) && r.data.user?.role?.code === role && !r.data.user.passwordHash, `HTTP ${r.status}`);
   }
+  expectRejected('US-7 AC1', 'Chặn đăng nhập thứ hai khi tài khoản đang hoạt động', await signInRaw('manager'), 409);
   const wrongPw = await signInRaw('waiter1', 'sai-mat-khau');
   const noUser = await signInRaw('khong-ton-tai', 'sai-mat-khau');
   expectRejected('US-7 AC1', 'Sai mật khẩu bị từ chối', wrongPw, 401);
@@ -257,6 +260,7 @@ async function main() {
     dishes.length > 0 && dishes.every((i) => 'imageUrl' in i && 'description' in i && i.price > 0 && typeof i.inStock === 'boolean'));
   check('US-1 AC2', 'Chỉ hiện món đang bán (không có món ẩn / đã xóa)', !dishes.some((i) => i.name.startsWith('Test S1')));
   check('US-1 AC4', 'API thực đơn phản hồi dưới 3 giây (phía server)', ms < 3000, `${ms} ms`);
+  await Promise.all([manager, waiter, kitchen].map((token) => call('POST', '/auth/logout', { token })));
 }
 
 run(main);

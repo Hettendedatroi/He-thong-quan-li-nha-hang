@@ -252,6 +252,7 @@ async function main() {
   staffSock.close();
   kitchenSock.close();
   await sleep(100);
+  await Promise.all([manager, waiter, kitchen, customer].map((token) => call('POST', '/auth/logout', { token })));
 }
 
 run(main);

@@ -381,7 +381,7 @@ async function main() {
   check('US-12 AC3', 'Không thiết bị nào bị chặn vì hạn mức chung (429)', tooMany === 0, `${tooMany} request 429`);
   check('US-12 AC3', 'Không có lỗi khi tải cao', failed === 0, `${failed} lỗi`);
   check('DoD E-01', 'Đơn tới bếp trong 5 giây khi tải cao', Math.max(...orderLatency) <= 5000, `${Math.max(...orderLatency)} ms`);
-
+  await Promise.all([manager, waiter, kitchen, customer].map((token) => call('POST', '/auth/logout', { token })));
 }
 
 run(main);

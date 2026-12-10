@@ -232,6 +232,7 @@ async function main() {
     await call('PATCH', '/admin/branches/1', { token: manager, body: hours });
     for (const t of tables) await call('PATCH', `/admin/tables/${t.id}`, { token: manager, body: { isActive: false } });
   }
+  await Promise.all([manager, waiter, kitchen].map((token) => call('POST', '/auth/logout', { token })));
 }
 
 run(main);
