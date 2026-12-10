@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { TableStatus } from '@prisma/client';
 import { assertBranchAccess } from '../common/utils/branch-scope';
 import type { AuthUser } from '../common/types/auth-user';
-import { addDays, addMinutes, startOfLocalDay } from '../common/utils/time';
+import { addMinutes } from '../common/utils/time';
 import { AuditService } from '../core/audit.service';
 import { SettingsService } from '../core/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,12 +11,12 @@ import { MergeTablesDto } from './dto/tables.dto';
 import { TableSessionsService } from './table-sessions.service';
 
 /**
- * Trạng thái bàn được phép đổi thủ công. Bàn đang dọn có thể được chuyển về Trống.
+ * Trạng thái bàn được phép đổi thủ công.
  * OCCUPIED được đặt khi bàn nhận đơn đầu tiên; thanh toán sẽ đóng phiên và trả bàn về AVAILABLE.
  */
 const ALLOWED_TRANSITIONS: Record<TableStatus, TableStatus[]> = {
-  AVAILABLE: ['RESERVED', 'CLEANING'],
-  RESERVED: ['AVAILABLE', 'CLEANING'],
+  AVAILABLE: ['RESERVED'],
+  RESERVED: ['AVAILABLE'],
   CLEANING: ['AVAILABLE'],
   OCCUPIED: [],
 };
@@ -33,7 +33,7 @@ export class TablesService {
 
   /**
    * FR-WAT-02: sơ đồ bàn theo khu vực với trạng thái:
-   * Trống / Có khách / Đã đặt (kèm giờ & tên khách) / Đang dọn / Sẵn sàng.
+   * Hiển thị bàn Trống hoặc Đang có khách; lịch đặt được hiển thị riêng.
    */
   async floorPlan(branchId: number) {
     const policy = await this.settings.get('reservationPolicy');
@@ -66,9 +66,7 @@ export class TablesService {
     const sessionByTable = new Map(openSessions.map((s) => [s.tableId, s]));
     const nextReservation = new Map<number, (typeof reservations)[number]>();
     for (const r of reservations) if (r.tableId && !nextReservation.has(r.tableId)) nextReservation.set(r.tableId, r);
-    const leadLimit = addMinutes(now, policy.reservedLeadMinutes);
-    const endOfToday = addDays(startOfLocalDay(now), 1);
-    const summary: Record<string, number> = { AVAILABLE: 0, OCCUPIED: 0, RESERVED: 0, CLEANING: 0 };
+    const summary: Record<string, number> = { AVAILABLE: 0, OCCUPIED: 0 };
 
     const result = zones.map((zone) => ({
       id: zone.id,
@@ -77,20 +75,15 @@ export class TablesService {
       tables: zone.tables.map(({ qrToken: _q, ...t }) => {
         const session = sessionByTable.get(t.mergedIntoId ?? t.id);
         const next = nextReservation.get(t.id);
-        let displayStatus: TableStatus = t.status;
+        let displayStatus: TableStatus = t.status === 'CLEANING' || t.status === 'RESERVED' ? 'AVAILABLE' : t.status;
         if (t.mergedIntoId) displayStatus = 'OCCUPIED';
-        // US-9 AC4: lượt đã xác nhận trong hôm nay hiện Đã đặt; lượt chờ duyệt chỉ giữ bàn khi gần tới giờ hẹn.
-        // Lượt của những ngày sau không khóa bàn hôm nay (vẫn trả về upcomingReservation để xem).
-        else if (t.status === 'AVAILABLE' && next &&
-          ((next.status === 'CONFIRMED' && next.startAt < endOfToday) || next.startAt <= leadLimit)) {
-          displayStatus = 'RESERVED';
-        }
+        else if (next?.status === 'CONFIRMED') displayStatus = 'OCCUPIED';
         summary[displayStatus]++;
         const items = session?.orders.flatMap((o) => o.items) ?? [];
         return {
           ...t,
           displayStatus,
-          session: session
+          session: session && (items.length > 0 || session.serviceRequests.length > 0)
             ? {
                 id: session.id,
                 guestCount: session.guestCount,
@@ -155,7 +148,6 @@ export class TablesService {
       if (t.id === target.id) continue;
       if (t.branchId !== target.branchId || !t.isActive) throw new BadRequestException(`Bàn ${t.code} không hợp lệ`);
       if (t.mergedIntoId || t.mergedTables.length) throw new ConflictException(`Bàn ${t.code} đang trong nhóm gộp khác`);
-      if (t.status === 'CLEANING') throw new ConflictException(`Bàn ${t.code} đang dọn`);
     }
 
     const { session: targetSession } = await this.sessions.openForTable(target.id, { openedById: user.id });
@@ -211,7 +203,7 @@ export class TablesService {
     if (!table.mergedIntoId) throw new BadRequestException('Bàn này không nằm trong nhóm gộp');
     const updated = await this.prisma.diningTable.update({
       where: { id: tableId },
-      data: { mergedIntoId: null, status: 'CLEANING' },
+      data: { mergedIntoId: null, status: 'AVAILABLE' },
     });
     await this.audit.log({
       userId: user.id,

@@ -8,6 +8,9 @@ export interface RestaurantInfo {
   email: string;
   logoUrl: string;
   description: string;
+  address: string;
+  openTime: string;
+  closeTime: string;
 }
 
 /** FR-ADM-07: chính sách đặt bàn */
@@ -81,6 +84,9 @@ export const DEFAULT_SETTINGS: SettingsMap = {
     email: 'contact@restaurant.local',
     logoUrl: '',
     description: '',
+    address: '',
+    openTime: '',
+    closeTime: '',
   },
   reservationPolicy: {
     slotMinutes: 30,

@@ -13,8 +13,11 @@ import {
   Query,
   Res,
   StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { createReadStream, existsSync } from 'fs';
 import { PERMISSIONS } from '../common/constants/permissions';
@@ -24,6 +27,7 @@ import { randomToken } from '../common/utils/codes';
 import { paged, toSkipTake } from '../common/utils/pagination';
 import { parseDateRange } from '../common/utils/time';
 import { AuditService } from '../core/audit.service';
+import { StorageService } from '../core/storage.service';
 import { SETTING_KEYS, SettingKey, SettingsService } from '../core/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -53,10 +57,18 @@ export class PublicSystemController {
   /** Thông tin công khai cho giao diện khách: tên nhà hàng, ngôn ngữ, phương thức thanh toán... */
   @Get('public/settings')
   async publicSettings() {
-    const all = await this.settings.getAll();
+    const [all, branch] = await Promise.all([
+      this.settings.getAll(),
+      this.prisma.branch.findFirst({ where: { isActive: true }, orderBy: { id: 'asc' } }),
+    ]);
     const { reservationPolicy: p } = all;
     return {
-      restaurant: all.restaurant,
+      restaurant: {
+        ...all.restaurant,
+        address: all.restaurant.address || branch?.address || '',
+        openTime: all.restaurant.openTime || branch?.openTime || '',
+        closeTime: all.restaurant.closeTime || branch?.closeTime || '',
+      },
       i18n: all.i18n,
       paymentMethods: Object.entries(all.paymentMethods)
         .filter(([, on]) => on)
@@ -95,6 +107,7 @@ export class SettingsController {
   constructor(
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   /** FR-ADM-05, 07, 08, 10: toàn bộ cấu hình */
@@ -106,6 +119,21 @@ export class SettingsController {
   @Get(':key')
   get(@Param('key') key: string) {
     return this.settings.get(this.checkKey(key));
+  }
+
+  @Post('restaurant/logo')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadRestaurantLogo(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    const before = await this.settings.get('restaurant');
+    const logoUrl = await this.storage.saveImage(file, 'restaurant');
+    const after = await this.settings.set('restaurant', { logoUrl });
+    await this.audit.log({ userId: user.id, action: 'settings.restaurant_logo_upload', entity: 'Setting', entityId: 'restaurant', data: { before: before.logoUrl, after: logoUrl } });
+    return after;
   }
 
   /**

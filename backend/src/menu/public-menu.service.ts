@@ -75,10 +75,10 @@ export class PublicMenuService {
       description: info.description || null,
       branchId: branch?.id ?? null,
       branchName: branch?.name ?? null,
-      address: branch?.address ?? null,
+      address: info.address || branch?.address || null,
       phone: branch?.phone ?? null,
-      openTime: branch?.openTime ?? null,
-      closeTime: branch?.closeTime ?? null,
+      openTime: info.openTime || branch?.openTime || null,
+      closeTime: info.closeTime || branch?.closeTime || null,
     };
   }
 

@@ -237,14 +237,31 @@ export class AuthService {
 
   private async issueTokens(user: UserWithRole, meta: RequestMeta) {
     const secret = randomToken(32);
-    const session = await this.prisma.userSession.create({
-      data: {
-        userId: user.id,
-        refreshTokenHash: this.crypto.sha256(secret),
-        userAgent: meta.userAgent,
-        ipAddress: meta.ip,
-        expiresAt: addDays(new Date(), this.refreshTtlDays),
-      },
+    const session = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${4_000_000 + user.id}::bigint)::text`;
+      const now = new Date();
+      const activeSince = new Date(now.getTime() - 20 * 60 * 1000);
+      const active = await tx.userSession.findFirst({
+        where: {
+          userId: user.id,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          lastUsedAt: { gt: activeSince },
+        },
+        select: { id: true },
+      });
+      if (active) {
+        throw new ConflictException('Tài khoản đang được sử dụng trên thiết bị khác. Hãy đăng xuất ở thiết bị đó rồi thử lại.');
+      }
+      return tx.userSession.create({
+        data: {
+          userId: user.id,
+          refreshTokenHash: this.crypto.sha256(secret),
+          userAgent: meta.userAgent,
+          ipAddress: meta.ip,
+          expiresAt: addDays(now, this.refreshTtlDays),
+        },
+      });
     });
     return {
       accessToken: await this.signAccess(user.id, session.id),

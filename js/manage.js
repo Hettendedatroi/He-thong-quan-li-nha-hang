@@ -45,6 +45,7 @@
     kitchen: ["kitchen.view"],
     menu: ["menu.manage", "menu.stock"],
     customers: ["user.manage"],
+    settings: ["settings.manage"],
   };
   const statusNames = {
     PENDING: "Chờ xác nhận",
@@ -266,7 +267,7 @@
     const requestedPage =
       location.hash.slice(1) || roleHome[role] || "dashboard";
     const allowedPages = Object.entries(pagePermissions)
-      .filter(([page, permissions]) => canAny(permissions) && (page !== "table-map" || isWaiter()) && (page !== "payments" || canAny(["table.view", "order.view"])))
+      .filter(([page, permissions]) => canAny(permissions) && (page !== "table-map" || isWaiter() || ["MANAGER", "ADMIN"].includes(role)) && (page !== "payments" || canAny(["table.view", "order.view"])))
       .map(([page]) => page);
     if (role === "ADMIN" || role === "MANAGER") allowedPages.unshift("dashboard");
     const page = allowedPages.includes(requestedPage)
@@ -281,6 +282,7 @@
       kitchen: "Bếp",
       menu: "Thực đơn",
       customers: "Tài khoản",
+      settings: "Thông tin nhà hàng",
       forbidden: "Truy cập bị từ chối",
     };
     $("#title").textContent = names[page] || names.dashboard;
@@ -306,6 +308,7 @@
       else if (page === "payments") await payments();
       else if (page === "kitchen") await kitchen();
       else if (page === "menu") await menu();
+      else if (page === "settings") await restaurantSettings();
       else await customers();
     } catch (e) {
       app.innerHTML = `<div class="panel error">${esc(e.message)}<p>Kiểm tra quyền tài khoản và kết nối API.</p></div>`;
@@ -322,13 +325,35 @@
     );
     const labels = {
       AVAILABLE: "Trống",
-      OCCUPIED: "Đang có khách",
-      RESERVED: "Đã đặt",
-      CLEANING: "Đang dọn dẹp",
+      OCCUPIED: "Đã có khách",
+      RESERVED: "Trống",
+      CLEANING: "Trống",
     };
     const permissions = me?.role?.permissions || [];
     const canConfigure = permissions.includes("*") || permissions.includes("table.configure");
     app.innerHTML = '<div class="account-toolbar"><div><h2>Sơ đồ bàn</h2><p class="muted">Theo dõi bàn và thông tin khách đặt theo khu vực.</p></div><div class="table-map-actions">' + (canConfigure ? '<button class="primary" data-table-new>＋ Thêm bàn</button>' : '') + '<button class="quiet" data-reload>Làm mới</button></div></div>' + (zones.map(z => { const zoneTables = tables.filter(t => t.zoneName === z.name); return zoneTables.length ? `<section><h2>${esc(z.name)}</h2><div class="grid">${zoneTables.map(item => { const displayStatus = item.displayStatus || item.status, r = item.upcomingReservation, session = item.session; return '<article class="card"><strong>' + esc(item.code || item.name || 'Bàn') + '</strong><span class="badge">' + esc(labels[displayStatus] || displayStatus || 'Chưa rõ') + '</span><small>' + esc(item.capacity || 0) + ' chỗ</small>' + (session ? `<small>${session.guestCount || 0} khách · ${session.pendingItems || 0} món chờ · ${session.readyItems || 0} món sẵn sàng · ${(session.openRequests || []).length} yêu cầu</small>` : '') + (r ? '<div class="reservation-on-table"><b>Khách đã đặt</b><span>' + esc(r.customerName) + '</span><span>' + esc(r.customerPhone) + '</span><span>' + esc(r.partySize) + ' khách · ' + esc(new Date(r.startAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) + '</span><small>Mã ' + esc(r.code) + ' · ' + (r.status === 'PENDING' ? 'Chờ xác nhận' : 'Đã xác nhận') + '</small></div>' : '') + '<div class="table-card-actions">' + (canConfigure ? `<button class="quiet" data-table-edit="${item.id}" data-zone-id="${item.zoneId || item.zone?.id || ''}" data-code="${esc(item.code || '')}" data-capacity="${Number(item.capacity || 2)}">Sửa bàn</button><button class="quiet" data-table-delete="${item.id}" data-table-code="${esc(item.code || item.name || '')}">Xóa bàn</button>` : '') + `<button class="quiet" data-table-qr="${item.id}">Mã QR</button></div></article>`; }).join('')}</div></section>` : ''; }).join('') || '<div class="panel empty">Chưa có dữ liệu bàn.</div>');
+  }
+
+  async function restaurantSettings() {
+    const [info, publicSettings] = await Promise.all([api("/admin/settings/restaurant"), api("/public/settings")]);
+    const visible = publicSettings.restaurant || {};
+    app.innerHTML = `<section class="panel"><div class="account-toolbar"><div><h2>Thông tin nhà hàng</h2><p class="muted">Thông tin này được hiển thị trên trang khách và thực đơn.</p></div></div><form id="restaurant-settings-form"><div class="dialog-grid"><label class="span-2">Tên nhà hàng<input name="name" maxlength="120" required value="${esc(info.name || "")}"></label><label>Hotline<input name="hotline" maxlength="40" value="${esc(info.hotline || "")}"></label><label>Email<input name="email" type="email" maxlength="160" value="${esc(info.email || "")}"></label><label class="span-2">Vị trí / địa chỉ<input name="address" maxlength="300" required value="${esc(info.address || visible.address || "")}" placeholder="Số nhà, đường, quận, thành phố"></label><label>Giờ mở cửa<input name="openTime" type="time" required value="${esc(info.openTime || visible.openTime || "10:00")}"></label><label>Giờ đóng cửa<input name="closeTime" type="time" required value="${esc(info.closeTime || visible.closeTime || "22:00")}"></label><label class="span-2">Đường dẫn ảnh logo<input name="logoUrl" type="url" maxlength="500" value="${esc(info.logoUrl || "")}" placeholder="URL ảnh trực tiếp (PNG, JPG, WEBP)"><small class="hint">Link mẫu Canva không phải ảnh trực tiếp. Hãy tải logo từ Canva về máy rồi chọn file bên dưới.</small></label><label class="span-2">Tải logo từ thiết bị<input name="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><small class="hint">Tối đa 5 MB. Nếu chọn file, ảnh tải lên sẽ được dùng thay URL.</small></label><label class="span-2">Mô tả<textarea name="description" rows="4" maxlength="1000">${esc(info.description || "")}</textarea></label></div><div class="dialog-actions"><button class="primary">Lưu thông tin</button></div><p class="error" id="settings-error"></p></form></section>`;
+    $("#restaurant-settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const value = Object.fromEntries(["name", "hotline", "email", "logoUrl", "description", "address", "openTime", "closeTime"].map((key) => [key, String(fd.get(key) || "").trim()]));
+      try {
+        const file = fd.get("logoFile");
+        if (file instanceof File && file.size) {
+          const upload = new FormData();
+          upload.append("file", file);
+          const saved = await api("/admin/settings/restaurant/logo", { method: "POST", body: upload });
+          value.logoUrl = saved.logoUrl;
+        }
+        await api("/admin/settings/restaurant", { method: "PUT", body: JSON.stringify({ value }) });
+        toast("Đã lưu thông tin nhà hàng");
+      } catch (err) { $("#settings-error").textContent = err.message; }
+    });
   }
 
   async function openTableForm(table) {
@@ -418,11 +443,23 @@
     const rows = list
       .map(
         (x) =>
-          `<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.customerName)}<br><small>${esc(x.customerPhone)}</small></td><td>${esc(x.startAt && new Date(x.startAt).toLocaleString("vi-VN"))}<br>${x.partySize || 0} khách · ${esc(x.branch?.name || "")}</td><td><span class="badge status-${esc(String(x.status).toLowerCase())}">${esc(statusName(x.status))}</span></td><td class="user-actions">${can("reservation.manage") && x.status === "PENDING" ? act("Xác nhận", `/reservations/${x.id}/confirm`) : ""}${can("reservation.manage") && ["CONFIRMED", "CHECKED_IN"].includes(x.status) ? `<button class="action alt" data-reservation-complete="${x.id}">Ăn xong</button>` : ""}${can("reservation.manage") && ["PENDING", "CONFIRMED"].includes(x.status) ? `<button class="action alt" data-reservation-reject="${x.id}">Từ chối</button>` : ""}${can("reservation.manage") && new Date(x.startAt) < new Date() && ["REJECTED", "CANCELLED", "COMPLETED", "NO_SHOW"].includes(x.status) ? `<button class="action danger" data-reservation-delete="${x.id}">Xóa</button>` : ""}</td></tr>`,
+          `<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.customerName)}<br><small>${esc(x.customerPhone)}</small></td><td>${esc(x.startAt && new Date(x.startAt).toLocaleString("vi-VN"))}<br>${x.partySize || 0} khách · ${esc(x.branch?.name || "")}</td><td><span class="badge status-${esc(String(x.status).toLowerCase())}">${esc(statusName(x.status))}</span></td><td class="user-actions">${can("reservation.manage") && x.status === "PENDING" ? act("Xác nhận", `/reservations/${x.id}/confirm`) : ""}${can("reservation.manage") && ["CONFIRMED", "CHECKED_IN"].includes(x.status) ? `<button class="action alt" data-reservation-complete="${x.id}">Ăn xong</button>` : ""}${can("reservation.manage") && ["PENDING", "CONFIRMED"].includes(x.status) ? `<button class="action alt" data-reservation-reject="${x.id}">Từ chối</button>` : ""}${can("reservation.manage") && ["REJECTED", "CANCELLED", "COMPLETED", "NO_SHOW"].includes(x.status) ? `<button class="action danger" data-reservation-delete="${x.id}">Xóa</button>` : ""}</td></tr>`,
       )
       .join("");
     app.innerHTML = `<div class="account-toolbar"><div><h2>Quản lý đặt bàn</h2><p class="muted">${data.total ?? list.length} lượt đặt · Lịch hoàn tất và bị từ chối có thể xem trong bộ lọc.</p></div><button class="quiet" data-reload>Làm mới</button></div><div class="account-filters"><input id="reservation-search" type="search" placeholder="Tìm mã đặt bàn, tên hoặc số điện thoại"><select id="reservation-status"><option value="ACTIVE">Lịch đang hoạt động</option><option value="">Mọi trạng thái</option>${["PENDING", "CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW"].map((s) => `<option value="${s}">${statusName(s)}</option>`).join("")}</select><input id="reservation-date" type="date" aria-label="Lọc theo ngày"></div>${table(["Mã đặt", "Khách", "Thời gian", "Trạng thái", "Thao tác"], rows)}`;
     if (can("reservation.manage")) app.querySelector("[data-reload]").insertAdjacentHTML("beforebegin", '<button class="primary" data-reservation-new>＋ Tạo lịch đặt</button>');
+    if (can("reservation.manage")) {
+      app.querySelector(".account-filters").insertAdjacentHTML("beforebegin", '<form id="reservation-checkin" class="tools reservation-checkin"><label>Mã đặt chỗ để check-in<input name="code" required maxlength="30" placeholder="Ví dụ: RS-ABC123"></label><button class="primary">Check-in</button><span class="error" id="checkin-error"></span></form>');
+      $("#reservation-checkin").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const code = String(new FormData(e.currentTarget).get("code") || "").trim().toUpperCase();
+        try {
+          const result = await api("/reservations/check-in", { method: "POST", body: JSON.stringify({ code }) });
+          toast(`Check-in thành công · Bàn ${result.reservation?.table?.code || "đã được xếp"}`);
+          await load();
+        } catch (err) { $("#checkin-error").textContent = err.message; }
+      });
+    }
     const apply = () => {
       const q = $("#reservation-search").value.toLocaleLowerCase("vi"),
         st = $("#reservation-status").value,
@@ -459,7 +496,7 @@
             .join("")}</td></tr>`,
       )
       .join("");
-    app.innerHTML = `<div class="account-toolbar"><div><h2>Đơn hàng</h2><p class="muted">${data.total ?? list.length} đơn · Sắp xếp và lọc tại trình duyệt sau một lần tải.</p></div><button class="quiet" data-reload>Làm mới</button></div><div class="account-filters"><input id="order-search" type="search" placeholder="Tìm mã đơn hoặc mã bàn"><select id="order-status"><option value="">Mọi trạng thái</option>${["PENDING_CONFIRM", "SENT_TO_KITCHEN", "PREPARING", "READY", "COMPLETED", "CANCELLED"].map((s) => `<option value="${s}">${statusName(s)}</option>`).join("")}</select></div>${table(["Đơn hàng", "Bàn / giờ", "Món", "Trạng thái", "Thao tác"], rows)}`;
+    app.innerHTML = `<div class="account-toolbar"><div><h2>Đơn hàng</h2><p class="muted">${data.total ?? list.length} đơn · Sắp xếp và lọc tại trình duyệt sau một lần tải.</p></div><div class="table-map-actions">${can("order.create") ? '<button class="primary" data-order-create>＋ Tạo đơn</button>' : ""}<button class="quiet" data-reload>Làm mới</button></div></div><div class="account-filters"><input id="order-search" type="search" placeholder="Tìm mã đơn hoặc mã bàn"><select id="order-status"><option value="">Mọi trạng thái</option>${["PENDING_CONFIRM", "SENT_TO_KITCHEN", "PREPARING", "READY", "COMPLETED", "CANCELLED"].map((s) => `<option value="${s}">${statusName(s)}</option>`).join("")}</select></div>${table(["Đơn hàng", "Bàn / giờ", "Món", "Trạng thái", "Thao tác"], rows)}`;
     const apply = () => {
       const q = $("#order-search").value.toLocaleLowerCase("vi"),
         st = $("#order-status").value;
@@ -489,6 +526,37 @@
     const rows = sessions.map((s) => `<tr><td><b>Bàn ${esc(s.table?.code || "—")}</b></td><td>${esc(new Date(s.openedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))}</td><td>${s.guestCount || 0}</td><td>${s._count?.orders || 0}</td><td>${s.customer?.fullName ? esc(s.customer.fullName) : "—"}</td><td>${s._count?.orders ? `<button class="action" data-bill-session="${s.id}">Lập hóa đơn / thanh toán</button>` : '<span class="muted">Chưa gọi món</span>'}</td></tr>`).join("");
     app.innerHTML = `<div class="account-toolbar"><div><h2>Bàn đang mở</h2><p class="muted">Chọn bàn để tạo hoặc chỉnh hóa đơn, sau đó xác nhận tiền mặt hoặc chuyển khoản.</p></div><button class="quiet" data-reload>↻ Làm mới</button></div>${table(["Bàn", "Mở lúc", "Khách", "Đơn", "Thành viên", "Thao tác"], rows)}`;
   }
+  async function openStaffOrderForm() {
+    const [floor, menuItems] = await Promise.all([api("/tables/floor-plan"), api("/menu/items?isAvailable=true&isVisible=true")]);
+    const tables = (floor.zones || []).flatMap((zone) => (zone.tables || []).filter((item) => !item.mergedIntoId).map((item) => ({ ...item, zoneName: zone.name })));
+    if (!tables.length) throw new Error("Chưa có bàn hoạt động để tạo đơn.");
+    if (!menuItems.length) throw new Error("Thực đơn chưa có món đang bán.");
+    const f = $("#account-form");
+    f.dataset.mode = "order-create";
+    f.innerHTML = `<h2>Tạo đơn cho khách</h2><p class="hint">Chọn bàn và các món khách gọi. Đơn sẽ được gửi thẳng đến bếp.</p><label>Bàn<select name="tableId" required>${tables.map((item) => `<option value="${item.id}">${esc(item.code)} · ${esc(item.zoneName)} · ${Number(item.capacity || 0)} chỗ · ${item.displayStatus === "OCCUPIED" ? "Đang có khách" : "Trống"}</option>`).join("")}</select></label><div id="staff-order-lines"></div><button type="button" class="secondary" data-order-line-add>＋ Thêm món</button><label>Ghi chú cho đơn<input name="note" maxlength="100" placeholder="Ví dụ: phục vụ cùng lúc"></label><label>Ưu tiên<select name="priority"><option value="0">Thường</option><option value="1">Ưu tiên</option><option value="2">Gấp</option></select></label><div class="dialog-actions"><button type="button" class="secondary" data-close-account>Hủy</button><button class="primary">Gửi đơn đến bếp</button></div><p class="error" id="account-error"></p>`;
+    const lines = $("#staff-order-lines", f);
+    const addLine = () => {
+      const row = document.createElement("div");
+      row.className = "dialog-grid staff-order-line";
+      row.innerHTML = `<label class="span-2">Món<select data-order-item required><option value="">Chọn món</option>${menuItems.map((item) => `<option value="${item.id}">${esc(item.name)} · ${money(item.price)}</option>`).join("")}</select></label><label>Số lượng<input data-order-quantity type="number" min="1" max="20" value="1" required></label><label>Ghi chú món<input data-order-note maxlength="100" placeholder="Ít cay..."></label><button type="button" class="action danger" data-order-line-remove>Xóa món</button>`;
+      lines.append(row);
+    };
+    addLine();
+    $("[data-order-line-add]", f).onclick = addLine;
+    lines.addEventListener("click", (e) => {
+      if (e.target.closest("[data-order-line-remove]") && lines.children.length > 1) e.target.closest(".staff-order-line").remove();
+    });
+    $("#account-dialog").showModal();
+  }
+  async function submitStaffOrderForm(e) {
+    e.preventDefault();
+    const f = e.currentTarget, fd = new FormData(f);
+    const items = $$(".staff-order-line", f).map((row) => ({ menuItemId: Number($("[data-order-item]", row).value), quantity: Number($("[data-order-quantity]", row).value), note: $("[data-order-note]", row).value.trim() || undefined }));
+    try {
+      await api("/orders", { method: "POST", body: JSON.stringify({ tableId: Number(fd.get("tableId")), items, note: String(fd.get("note") || "").trim() || undefined, priority: Number(fd.get("priority") || 0) }) });
+      $("#account-dialog").close(); toast("Đã tạo đơn và gửi đến bếp"); responseCache.clear(); await load();
+    } catch (err) { $("#account-error").textContent = err.message; }
+  }
   async function openBill(sessionId) {
     try {
       const session = await api(`/sessions/${sessionId}`);
@@ -505,13 +573,13 @@
     const payments = (bill.payments || []).map((p) => `<small>${esc(p.method === "CASH" ? "Tiền mặt" : p.method === "BANK_TRANSFER" ? "Chuyển khoản" : p.method)} · ${money(p.amount)} · ${esc(new Date(p.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))}</small>`).join("<br>");
     const editFields = canEdit ? `<h3>Thông tin hóa đơn</h3><div class="dialog-grid"><label>Mã voucher<input name="voucherCode" value="${esc(bill.voucherCode || "")}"></label><label>SĐT thành viên<input name="customerPhone" value="${esc(bill.customer?.phone || "")}"></label><label>Điểm đổi<input name="redeemPoints" type="number" min="0" value="${Number(bill.pointsRedeemed || 0)}"></label>${can("bill.discount_override") ? `<label>Giảm giá đặc biệt (₫)<input name="manualDiscount" type="number" min="0" value="${Number(bill.manualDiscount || 0)}"></label><label class="span-2">Lý do giảm giá<input name="manualDiscountReason" maxlength="300" value="${esc(bill.manualDiscountReason || "")}"></label>` : ""}</div>` : "";
     const paymentFields = canPay && bill.status === "OPEN" && remaining > 0 ? `<h3>Ghi nhận thanh toán</h3><div class="dialog-grid"><label>Phương thức<select name="method"><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label><label>Số tiền nhận (₫)<input name="amount" type="number" min="1" value="${remaining}" required></label><label class="span-2">Mã giao dịch (nếu chuyển khoản)<input name="reference" maxlength="100"></label><label class="span-2">Ghi chú<input name="note" maxlength="300"></label></div>` : "";
-    f.innerHTML = `<h2>${canEdit ? "Hóa đơn" : "Thanh toán hóa đơn"} · Bàn ${esc(session.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p>${editFields}<div class="panel"><table><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><p>Tạm tính: <b>${money(bill.subtotal)}</b> · Giảm món: ${money(bill.itemDiscount)} · Voucher: ${money(bill.voucherDiscount)} · Phí: ${money(bill.serviceCharge)} · VAT: ${money(bill.vatAmount)}</p><h2>Tổng: ${money(bill.total)} · Đã thu: ${money(bill.paidAmount)} · Còn lại: ${money(remaining)}</h2>${payments}</div>${paymentFields}<div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button>${canEdit ? '<button class="primary">Cập nhật hóa đơn</button>' : ""}${canPay && bill.status === "OPEN" && remaining > 0 ? '<button type="button" class="primary" data-bill-pay>Xác nhận thanh toán</button>' : ""}</div><p class="error" id="account-error"></p>`;
+    f.innerHTML = `<h2>${canEdit ? "Hóa đơn" : "Thanh toán hóa đơn"} · Bàn ${esc(session.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p>${editFields}<div class="panel bill-lines-panel"><table class="bill-lines-table"><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><p>Tạm tính: <b>${money(bill.subtotal)}</b> · Giảm món: ${money(bill.itemDiscount)} · Voucher: ${money(bill.voucherDiscount)} · Phí: ${money(bill.serviceCharge)} · VAT: ${money(bill.vatAmount)}</p><h2>Tổng: ${money(bill.total)} · Đã thu: ${money(bill.paidAmount)} · Còn lại: ${money(remaining)}</h2>${payments}</div>${paymentFields}<div class="dialog-actions"><button type="button" class="secondary no-print" data-close-account>Đóng</button><button type="button" class="secondary no-print" data-bill-print>In hóa đơn</button>${canEdit ? '<button class="primary no-print">Cập nhật hóa đơn</button>' : ""}${canPay && bill.status === "OPEN" && remaining > 0 ? '<button type="button" class="primary no-print" data-bill-pay>Xác nhận thanh toán</button>' : ""}</div><p class="error no-print" id="account-error"></p>`;
     $("#account-dialog").showModal();
   }
   function renderPaidBillReceipt(bill) {
     const f = $("#account-form");
     const lines = (bill.lines || []).map((line) => `<tr><td>${esc(line.name)} × ${esc(line.quantity)}</td><td>${money(line.amount)}</td></tr>`).join("");
-    f.innerHTML = `<h2>Hóa đơn đã thanh toán · Bàn ${esc(bill.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p><div class="panel"><table><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><h2>Tổng thanh toán: ${money(bill.total)}</h2></div><div class="panel review-qr-receipt"><h3>Chia sẻ đánh giá bữa ăn</h3><p class="hint">Khách quét mã này để mở trang đánh giá riêng cho hóa đơn ${esc(bill.code)}. Mỗi hóa đơn chỉ gửi được một đánh giá.</p>${bill.reviewQrCode ? `<img src="${esc(bill.reviewQrCode)}" alt="QR đánh giá hóa đơn ${esc(bill.code)}"><a href="${esc(bill.reviewUrl)}" target="_blank" rel="noopener">${esc(bill.reviewUrl)}</a>` : '<p class="error">Chưa tạo được mã QR đánh giá. Hãy thử mở lại hóa đơn đã thanh toán.</p>'}</div><div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button></div>`;
+    f.innerHTML = `<h2>Hóa đơn đã thanh toán · Bàn ${esc(bill.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p><div class="panel bill-lines-panel"><table class="bill-lines-table"><thead><tr><th>Món</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><h2>Tổng thanh toán: ${money(bill.total)}</h2></div><div class="panel review-qr-receipt no-print"><h3>Chia sẻ đánh giá bữa ăn</h3><p class="hint">Khách quét mã này để mở trang đánh giá riêng cho hóa đơn ${esc(bill.code)}. Mỗi hóa đơn chỉ gửi được một đánh giá.</p>${bill.reviewQrCode ? `<img src="${esc(bill.reviewQrCode)}" alt="QR đánh giá hóa đơn ${esc(bill.code)}"><a href="${esc(bill.reviewUrl)}" target="_blank" rel="noopener">${esc(bill.reviewUrl)}</a>` : '<p class="error">Chưa tạo được mã QR đánh giá. Hãy thử mở lại hóa đơn đã thanh toán.</p>'}</div><div class="dialog-actions no-print"><button type="button" class="secondary" data-close-account>Đóng</button><button type="button" class="primary" data-bill-print>In hóa đơn</button></div>`;
     const dialog = $("#account-dialog");
     if (!dialog.open) dialog.showModal();
   }
@@ -866,6 +934,13 @@
     }
     const billSession = e.target.closest("[data-bill-session]");
     if (billSession) return openBill(Number(billSession.dataset.billSession));
+    const billPrint = e.target.closest("[data-bill-print]");
+    if (billPrint) {
+      document.body.classList.add("print-bill");
+      window.addEventListener("afterprint", () => document.body.classList.remove("print-bill"), { once: true });
+      window.print();
+      return;
+    }
     const billPay = e.target.closest("[data-bill-pay]");
     if (billPay) return payBill(billPay);
     const ub = e.target.closest("[data-user-action]");
@@ -922,11 +997,13 @@
   });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest(
-      "[data-menu-new],[data-menu-edit],[data-menu-delete],[data-category-new],[data-category-edit],[data-category-visibility],[data-category-delete],[data-reservation-new],[data-reservation-complete],[data-reservation-reject],[data-reservation-delete],[data-order-delete],[data-priority]",
+      "[data-menu-new],[data-menu-edit],[data-menu-delete],[data-category-new],[data-category-edit],[data-category-visibility],[data-category-delete],[data-reservation-new],[data-reservation-complete],[data-reservation-reject],[data-reservation-delete],[data-order-delete],[data-order-create],[data-priority]",
     );
     if (!b) return;
     try {
-      if (b.hasAttribute("data-category-new")) {
+      if (b.hasAttribute("data-order-create")) {
+        await openStaffOrderForm();
+      } else if (b.hasAttribute("data-category-new")) {
         const name = prompt("Tên danh mục mới?");
         if (!name?.trim()) return;
         await api("/menu/categories", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
@@ -992,7 +1069,8 @@
   });
   $("#account-form").addEventListener("submit", async (e) => {
     const mode = e.currentTarget.dataset.mode;
-    if (mode === "bill") submitBillForm(e);
+    if (mode === "order-create") submitStaffOrderForm(e);
+    else if (mode === "bill") submitBillForm(e);
     else if (mode === "table-create" || mode === "table-edit") submitTableForm(e);
     else if (mode === "reset") {
       e.preventDefault();

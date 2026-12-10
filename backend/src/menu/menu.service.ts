@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../core/audit.service';
 import { StorageService } from '../core/storage.service';
@@ -40,20 +40,33 @@ export class MenuService {
   }
 
   async createCategory(actorId: number, dto: CreateCategoryDto) {
-    const c = await this.prisma.menuCategory.create({ data: { ...dto, translations: json(dto.translations) } });
+    const name = dto.name.trim();
+    await this.assertUniqueCategoryName(name);
+    const c = await this.prisma.menuCategory.create({ data: { ...dto, name, translations: json(dto.translations) } });
     await this.audit.log({ userId: actorId, action: 'category.create', entity: 'MenuCategory', entityId: c.id, data: dto });
     this.realtime.broadcast('menu.updated', { categoryId: c.id });
     return c;
   }
 
   async updateCategory(actorId: number, id: number, dto: UpdateCategoryDto) {
+    const name = dto.name?.trim();
+    if (name !== undefined) await this.assertUniqueCategoryName(name, id);
     const c = await this.prisma.menuCategory.update({
       where: { id },
-      data: { ...dto, translations: json(dto.translations) },
+      data: { ...dto, ...(name !== undefined ? { name } : {}), translations: json(dto.translations) },
     });
     await this.audit.log({ userId: actorId, action: 'category.update', entity: 'MenuCategory', entityId: id, data: dto });
     this.realtime.broadcast('menu.updated', { categoryId: id });
     return c;
+  }
+
+  private async assertUniqueCategoryName(name: string, exceptId?: number) {
+    if (!name) throw new BadRequestException('Tên danh mục không được để trống');
+    const duplicate = await this.prisma.menuCategory.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (duplicate) throw new ConflictException(`Danh mục "${name}" đã tồn tại`);
   }
 
   async deleteCategory(actorId: number, id: number) {

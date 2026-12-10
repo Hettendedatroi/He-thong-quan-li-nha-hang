@@ -926,9 +926,33 @@ body.theme-dark .site-header nav a:hover { color: #a8d9b8; }
 }
 @media (max-width: 560px) {
   .site-header {
-    padding: 0 18px;
+    padding: 0 12px;
+    gap: 8px;
   }
   .site-header nav {
+    display: flex;
+    gap: 6px;
+    flex: 1;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .site-header nav a {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .site-header .brand {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .site-header .brand small {
+    display: none;
+  }
+  .site-header .icon-button {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+  }
+  .site-header nav a[href="/menu"] {
     display: none;
   }
   .booking-page {
@@ -998,3 +1022,4 @@ body.theme-dark .site-header nav a:hover { color: #a8d9b8; }
     gap: 12px;
   }
 }
+.restaurant-logo{object-fit:cover}.brand-mark[hidden],.restaurant-logo[hidden]{display:none!important}

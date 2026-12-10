@@ -109,7 +109,7 @@ export class BillsService {
     if (dto.manualDiscount && !hasPermission(user, PERMISSIONS.BILL_DISCOUNT_OVERRIDE)) {
       throw new ForbiddenException('Giảm giá ngoài chính sách cần quyền nâng cao (bill.discount_override)');
     }
-    if (dto.manualDiscount && !dto.manualDiscountReason) {
+    if (dto.manualDiscount && !dto.manualDiscountReason?.trim()) {
       throw new BadRequestException('Vui lòng nhập lý do giảm giá');
     }
 
@@ -172,7 +172,8 @@ export class BillsService {
       }
       return tx.bill.create({
         data: {
-          code: prefixedCode('HD', 8),
+          // Giữ mã hóa đơn khi cập nhật bản nháp.
+          code: stillActive[0]?.code ?? prefixedCode('HD', 8),
           branchId: session.branchId,
           sessionId: session.id,
           tableId: session.tableId,

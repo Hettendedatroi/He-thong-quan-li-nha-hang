@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#ffffff" />
     <title>Bếp Nhà | Đặt bàn và gọi món</title>
-    <link rel="stylesheet" href="css/restaurant.css?v=20261129-2" />
+    <link rel="stylesheet" href="css/restaurant.css?v=20261210-2" />
   </head>
   <body>
     <header class="site-header">
       <a class="brand" href="/"
-        ><span class="brand-mark">BN</span
-        ><span><b>BẾP NHÀ</b><small>Quán ăn gia đình</small></span></a
+        ><span class="brand-mark" id="restaurant-mark">BN</span><img class="brand-mark restaurant-logo" id="restaurant-logo" alt="Logo nhà hàng" hidden
+        ><span><b id="restaurant-name">BẾP NHÀ</b><small id="restaurant-description">Quán ăn gia đình</small></span></a
       >
       <nav>
         <a class="active" href="/">Đặt bàn</a
@@ -32,7 +32,7 @@
             phút sau giờ hẹn.
           </p>
           <div class="hero-meta">
-            <span>● Mở cửa 10:00 - 22:00</span><span>⌁ 36 Mỹ Đình, Q.1</span>
+            <span id="restaurant-hours">● Mở cửa 10:00 - 22:00</span><span id="restaurant-address">⌁ 36 Mỹ Đình, Q.1</span><span id="restaurant-hotline" hidden></span>
           </div>
         </div>
         <div class="hero-plate">
@@ -53,12 +53,8 @@
             <div class="field-grid">
               <label>Ngày đến<input type="date" name="date" required /></label
               ><label
-                >Giờ đến<select name="time">
-                  <option>18:00</option>
-                  <option>18:30</option>
-                  <option>19:00</option>
-                  <option>19:30</option>
-                  <option>20:00</option>
+                >Giờ đến<select name="time" required>
+                  <option value="">Đang tải giờ đặt...</option>
                 </select></label
               >
             </div>
@@ -100,6 +96,11 @@
               ><label
                 >Số điện thoại<input
                   name="phone"
+                  type="tel"
+                  inputmode="tel"
+                  autocomplete="tel"
+                  pattern="(?:\+?84|0)[0-9]{9,10}"
+                  maxlength="13"
                   placeholder="09xx xxx xxx"
                   required
               /></label>
@@ -164,6 +165,6 @@
       </div>
     </dialog>
     <div class="toast" id="toast"></div>
-    <script src="js/restaurant.js?v=20261129-2"></script>
+    <script src="js/restaurant.js?v=20261210-4"></script>
   </body>
 </html>

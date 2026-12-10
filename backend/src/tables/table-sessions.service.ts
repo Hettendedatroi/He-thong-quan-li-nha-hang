@@ -82,10 +82,6 @@ export class TableSessionsService {
       const status = occupy ? await this.markOccupied(table.id) : table.status;
       return { session, table: { ...table, status }, created: false };
     }
-    if (table.status === 'CLEANING') {
-      throw new ConflictException(`Bàn ${table.code} đang được dọn dẹp, vui lòng đợi nhân viên`);
-    }
-
     // Khóa theo bàn để 2 người quét QR cùng lúc không tạo 2 phiên
     const session = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${2_000_000 + table.id}::bigint)::text`;
@@ -300,10 +296,10 @@ export class TableSessionsService {
         data: { tableId: to.id },
       }),
       this.prisma.diningTable.update({ where: { id: to.id }, data: { status: 'OCCUPIED' } }),
-      this.prisma.diningTable.update({ where: { id: fromTableId }, data: { status: 'CLEANING' } }),
+      this.prisma.diningTable.update({ where: { id: fromTableId }, data: { status: 'AVAILABLE' } }),
       this.prisma.diningTable.updateMany({
         where: { mergedIntoId: fromTableId },
-        data: { mergedIntoId: null, status: 'CLEANING' },
+        data: { mergedIntoId: null, status: 'AVAILABLE' },
       }),
     ]);
     await this.audit.log({
@@ -378,16 +374,16 @@ export class TableSessionsService {
     return { from: await this.detail({ id: sessionId }), to: await this.detail({ id: target.id }) };
   }
 
-  /** Đóng phiên sau thanh toán: bàn chuyển sang Đang dọn dẹp, đặt bàn -> hoàn tất */
+  /** Đóng phiên sau thanh toán và trả bàn về Trống */
   async close(sessionId: number) {
     const session = await this.prisma.tableSession.findUnique({ where: { id: sessionId } });
     if (!session || session.status === 'CLOSED') return;
     await this.prisma.$transaction([
       this.prisma.tableSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', closedAt: new Date() } }),
-      this.prisma.diningTable.update({ where: { id: session.tableId }, data: { status: 'CLEANING' } }),
+      this.prisma.diningTable.update({ where: { id: session.tableId }, data: { status: 'AVAILABLE' } }),
       this.prisma.diningTable.updateMany({
         where: { mergedIntoId: session.tableId },
-        data: { mergedIntoId: null, status: 'CLEANING' },
+        data: { mergedIntoId: null, status: 'AVAILABLE' },
       }),
       this.prisma.cartItem.deleteMany({ where: { sessionId } }),
       ...(session.reservationId

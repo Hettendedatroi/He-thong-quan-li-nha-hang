@@ -387,7 +387,7 @@ export class ReservationsService {
     const reservation = await this.findById(id);
     assertBranchAccess(user, reservation.branchId);
     if (reservation.archivedAt) throw new NotFoundException('Lịch đặt bàn không còn trong danh sách');
-    if (reservation.startAt >= new Date() || !['REJECTED', 'CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
+    if (!['REJECTED', 'CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
       throw new BadRequestException('Chỉ có thể xóa khỏi danh sách lịch đặt đã kết thúc');
     }
     const archived = await this.prisma.reservation.update({ where: { id }, data: { archivedAt: new Date() } });
@@ -706,8 +706,8 @@ export class ReservationsService {
   }
 
   private assertModifiable(r: Reservation, policy: ReservationPolicy) {
-    if (!['PENDING', 'CONFIRMED'].includes(r.status)) {
-      throw new BadRequestException('Đặt bàn không còn ở trạng thái có thể thay đổi');
+    if (r.status !== 'PENDING') {
+      throw new BadRequestException('Nhà hàng đã xác nhận hoặc đặt bàn đã kết thúc; vui lòng liên hệ nhà hàng để thay đổi');
     }
     if (new Date() > addMinutes(r.startAt, -policy.freeCancelHours * 60)) {
       throw new BadRequestException(
@@ -758,7 +758,9 @@ export class ReservationsService {
   }
 
   private qrDataUrl(code: string) {
-    return QRCode.toDataURL(code, { width: 320 });
+    const webUrl = this.config.get<string>('PUBLIC_WEB_URL') ?? 'http://localhost:5173';
+    const url = `${webUrl.replace(/\/$/, '')}/booking.html?code=${encodeURIComponent(code)}`;
+    return QRCode.toDataURL(url, { width: 320, margin: 1 });
   }
 }
 
