@@ -84,7 +84,8 @@ async function main() {
   section('US-9: sơ đồ bàn và thông báo');
   const fp = (await call('GET', '/tables/floor-plan?branchId=1', { token: waiter })).data;
   check('US-9 AC1', 'Sơ đồ chia theo khu vực', Array.isArray(fp.zones) && fp.zones.length > 0 && fp.zones.every((z) => z.name && Array.isArray(z.tables)));
-  check('US-9 AC1', 'Có đủ 4 trạng thái', ['AVAILABLE', 'OCCUPIED', 'RESERVED', 'CLEANING'].every((k) => k in fp.summary), Object.keys(fp.summary).join());
+  // Nhóm đã bỏ bước Đang dọn dẹp; sơ đồ bàn hiển thị Trống / Đang có khách (lượt đặt hiện kèm trên bàn)
+  check('US-9 AC1', 'Có trạng thái Trống / Đang có khách', ['AVAILABLE', 'OCCUPIED'].every((k) => k in fp.summary), Object.keys(fp.summary).join());
   const B = await openQr(T2);
   check('US-9 AC1', 'Quét QR chưa làm bàn Đang có khách', (await floorTable(waiter, T2.id)).displayStatus === 'AVAILABLE');
   const notifPushed = waitEvent(staffSock, 'notification', (p) => JSON.stringify(p).includes(T2.code));
@@ -123,13 +124,11 @@ async function main() {
   check('US-9 AC3', 'Món chuyển Đã phục vụ', bItems.every((i) => i.status === 'SERVED'));
   bSock.close();
 
-  // Thanh toán bàn B -> Đang dọn dẹp -> phục vụ chuyển Trống
+  // Thanh toán bàn B -> bàn về Trống ngay (nhóm đã bỏ bước Đang dọn dẹp)
   const billB = await call('POST', '/bills', { token: waiter, body: { sessionId: B.id } });
   await call('POST', `/bills/${billB.data.id}/payments`, { token: waiter, body: { method: 'CASH', amount: billB.data.total } });
   const t2 = await floorTable(waiter, T2.id);
-  check('US-9 AC1', 'Thanh toán xong bàn Đang dọn dẹp', t2.displayStatus === 'CLEANING', t2.displayStatus);
-  if (t2.status !== 'CLEANING') await call('PATCH', `/tables/${T2.id}/status`, { token: waiter, body: { status: 'CLEANING' } });
-  expectStatus('US-9 AC1', 'Phục vụ chuyển Đang dọn dẹp -> Trống', await call('PATCH', `/tables/${T2.id}/status`, { token: waiter, body: { status: 'AVAILABLE' } }), 200);
+  check('US-9 AC1', 'Thanh toán xong bàn về Trống', t2.status === 'AVAILABLE' && t2.displayStatus === 'AVAILABLE', `${t2.status}/${t2.displayStatus}`);
   expectRejected('DoD A-05', 'Không tự chuyển bàn sang Đang có khách', await call('PATCH', `/tables/${T2.id}/status`, { token: waiter, body: { status: 'OCCUPIED' } }), 400);
 
   // AC4: đặt bàn đã xác nhận
@@ -147,12 +146,12 @@ async function main() {
   const resNear = await mk(T3, soon, 'Khách Test Gần');
   if (resNear.status === 201) {
     const t3 = await floorTable(waiter, T3.id);
-    check('US-9 AC4', 'Bàn Đã đặt hiện giờ đặt và tên khách', t3.displayStatus === 'RESERVED' && t3.upcomingReservation?.customerName === 'Khách Test Gần' && !!t3.upcomingReservation?.startAt, t3.displayStatus);
+    check('US-9 AC4', 'Bàn có lượt đặt hiện giờ đặt và tên khách', t3.upcomingReservation?.customerName === 'Khách Test Gần' && !!t3.upcomingReservation?.startAt, JSON.stringify(t3.upcomingReservation ?? null).slice(0, 120));
   } else console.log(`  (bỏ qua AC4 gần giờ: không tạo được đặt bàn lúc ${soon.toISOString()} - ${messageOf(resNear)})`);
   const resFar = await mk(T4, far, 'Khách Test Xa');
   if (resFar.status === 201) {
     const t4 = await floorTable(waiter, T4.id);
-    check('US-9 AC1', 'Đặt bàn 3 ngày sau không làm bàn hôm nay thành Đã đặt', t4.displayStatus === 'AVAILABLE', t4.displayStatus);
+    check('US-9 AC4', 'Lượt đặt ngày sau vẫn hiện thông tin trên bàn', t4.upcomingReservation?.customerName === 'Khách Test Xa', JSON.stringify(t4.upcomingReservation ?? null).slice(0, 120));
   } else console.log(`  (bỏ qua: không tạo được đặt bàn 3 ngày sau - ${messageOf(resFar)})`);
 
   // ------------------------------------------------------------------ US-10

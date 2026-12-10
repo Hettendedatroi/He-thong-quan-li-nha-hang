@@ -124,6 +124,13 @@ async function main() {
     const seenRej = await call('GET', `/public/reservations/${late.data.code}?phone=${late.data.customerPhone}`);
     check('US-11 AC2', 'Khách thấy Từ chối kèm lý do', seenRej.data?.status === 'REJECTED' && /VIP/.test(JSON.stringify(seenRej.data)), seenRej.data?.status);
     expectRejected('US-11 AC2', 'Lượt đã xác nhận không xác nhận lại', await call('POST', `/reservations/${early.data.id}/confirm`, { token: waiter, body: {} }));
+    // Nhóm quyết định (10/12): khách chỉ tự sửa / hủy khi lượt còn Chờ xác nhận; lượt Đã xác nhận phải liên hệ nhà hàng
+    const pConf = phone();
+    const confBook = await book({ startAt: localAt(3, 19, 0), tableId: T3.id, customerPhone: pConf });
+    await call('POST', `/reservations/${confBook.data?.id}/confirm`, { token: waiter, body: {} });
+    const cancelConf = await call('POST', `/public/reservations/${confBook.data?.code}/cancel`, { body: { phone: pConf, reason: 'Đổi kế hoạch' } });
+    expectRejected('US-4 AC4', 'Lượt Đã xác nhận: khách không tự hủy, phải liên hệ nhà hàng', cancelConf, 400);
+    check('DoD A-04', 'Báo hướng dẫn liên hệ nhà hàng', /liên hệ nhà hàng/.test(messageOf(cancelConf)), messageOf(cancelConf));
     const logged = async (action, id, staff = true) =>
       (await prisma.auditLog.count({ where: { action, entityId: String(id), ...(staff ? { userId: { not: null } } : {}) } })) === 1;
     check('DoD B-05', 'Ghi nhật ký xác nhận đặt bàn kèm nhân viên', await logged('reservation.confirm', early.data.id));
@@ -132,6 +139,7 @@ async function main() {
 
     // Check-in: lượt gần giờ đã xác nhận
     await call('POST', `/reservations/${near.data.id}/confirm`, { token: waiter, body: {} });
+    expectRejected('US-4 AC4', 'Lượt Đã xác nhận trong vòng 2 giờ không tự hủy được', await call('POST', `/public/reservations/${near.data.code}/cancel`, { body: { phone: pNear } }));
     const pending = await book({ startAt: soon(75), tableId: T5.id });
     expectRejected('US-11 AC4', 'Mã chưa xác nhận không check-in được', await call('POST', '/reservations/check-in', { token: waiter, body: { code: pending.data.code } }));
     expectRejected('US-11 AC4', 'Mã không tồn tại báo lỗi', await call('POST', '/reservations/check-in', { token: waiter, body: { code: 'RSKHONGCO' } }), 404);
@@ -179,11 +187,12 @@ async function main() {
     expectStatus('US-5 QR', 'Nhân viên gọi món hộ khách (khách không quét QR bàn)', wo, 201);
     const wBill = await call('POST', '/bills', { token: waiter, body: { sessionId: wo.data.sessionId } });
     expectRejected('US-5 QR', 'Chưa thanh toán thì chưa có QR đánh giá', await call('GET', `/bills/${wBill.data.id}/review-qr`, { token: waiter }));
-    await call('POST', `/bills/${wBill.data.id}/payments`, { token: waiter, body: { method: 'CASH', amount: wBill.data.total } });
+    const wPaid = await call('POST', `/bills/${wBill.data.id}/payments`, { token: waiter, body: { method: 'CASH', amount: wBill.data.total } });
     const rq = await call('GET', `/bills/${wBill.data.id}/review-qr`, { token: waiter });
     expectStatus('US-5 QR', 'Thanh toán xong lấy được QR đánh giá in trên hóa đơn', rq, 200);
-    check('US-5 QR', 'QR là ảnh, có đường dẫn trang đánh giá và hạn dùng', /^data:image\/png;base64,/.test(rq.data?.qrDataUrl ?? '') && /\/review\?session=/.test(rq.data?.url ?? '') && !!rq.data?.expiresAt, rq.data?.url);
-    const qrToken = new URL(rq.data.url).searchParams.get('session');
+    check('US-5 QR', 'QR là ảnh, mở trang review.html đúng hóa đơn, có hạn dùng', /^data:image\/png;base64,/.test(rq.data?.qrDataUrl ?? '') && /\/review\.html\?token=[^&]+&billId=\d+$/.test(rq.data?.url ?? '') && new URL(rq.data.url).searchParams.get('billId') === String(wBill.data.id) && !!rq.data?.expiresAt, rq.data?.url);
+    check('US-5 QR', 'QR in lại sau thanh toán giống QR lúc thanh toán', rq.data?.url === wPaid.data?.bill?.reviewUrl, `${rq.data?.url} | ${wPaid.data?.bill?.reviewUrl}`);
+    const qrToken = new URL(rq.data.url).searchParams.get('token');
     const QS = `/public/sessions/${qrToken}`;
     expectRejected('US-5 QR', 'Mã trên hóa đơn không dùng để gọi thêm món', await call('POST', `${QS}/orders`, { body: { items: [{ menuItemId: D1.id, quantity: 1 }] } }), 410);
     const qBills = (await call('GET', `${QS}/bills`)).data ?? [];
