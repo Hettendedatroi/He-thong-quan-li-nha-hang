@@ -132,6 +132,11 @@ async function main() {
   const cat = await call('POST', '/menu/categories', { token: manager, body: { name: `Test S1 danh mục ${uniq}` } });
   expectStatus('US-16', 'Thêm danh mục', cat, 201);
   expectRejected('US-16 AC1', 'Danh mục thiếu tên', await call('POST', '/menu/categories', { token: manager, body: {} }));
+  // Kiểm thử lần 7 T09: không tạo / đổi thành tên danh mục đã có (không phân biệt hoa thường, bỏ khoảng trắng thừa)
+  const dupCat = await call('POST', '/menu/categories', { token: manager, body: { name: `  TEST S1 DANH mục ${uniq} ` } });
+  expectRejected('US-16 (T09)', 'Danh mục trùng tên bị chặn', dupCat, 409);
+  check('DoD A-04', 'Báo trùng tên dễ hiểu', /đã tồn tại/.test(messageOf(dupCat)), messageOf(dupCat));
+  expectRejected('US-16 (T09)', 'Đổi tên trùng danh mục khác bị chặn', await call('PATCH', `/menu/categories/${cat.data.id}`, { token: manager, body: { name: catA.name } }), 409);
   await call('PATCH', `/menu/categories/${cat.data.id}`, { token: manager, body: { name: `Test S1 danh mục sửa ${uniq}` } });
   expectStatus('US-16', 'Xóa danh mục trống', await call('DELETE', `/menu/categories/${cat.data.id}`, { token: manager }), 200);
 
