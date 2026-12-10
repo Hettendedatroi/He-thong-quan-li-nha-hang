@@ -211,7 +211,9 @@ async function main() {
   expectRejected('US-18 AC1', 'Tên đăng nhập trùng bị từ chối', dupUser, 409);
   check('US-18 AC1', 'Lỗi trùng nói rõ tên đăng nhập', /tên đăng nhập/i.test(messageOf(dupUser)), messageOf(dupUser));
   const uid = createdUser.data.id;
-  check('US-18 AC1', 'Nhân viên mới đăng nhập được', !!(await signIn(username, staff.password)));
+  const initialStaffLogin = await signInRaw(username, staff.password);
+  check('US-18 AC1', 'Nhân viên mới đăng nhập được', [200, 201].includes(initialStaffLogin.status) && !!initialStaffLogin.data?.accessToken, `HTTP ${initialStaffLogin.status}`);
+  if (initialStaffLogin.data?.accessToken) await call('POST', '/auth/logout', { token: initialStaffLogin.data.accessToken });
 
   const staffList = (await call('GET', '/admin/users?staffOnly=true&limit=100', { token: manager })).data.items;
   check('US-18', 'Lọc chỉ tài khoản nhân viên', staffList.length > 0 && staffList.every((u) => u.role.code !== 'CUSTOMER') && staffList.some((u) => u.id === uid));
@@ -228,13 +230,19 @@ async function main() {
   expectRejected('US-18 AC2', 'Tài khoản bị khóa không đăng nhập được', await signInRaw(username, staff.password), 403);
   expectStatus('US-18 AC2', 'Phiên đang mở của tài khoản bị khóa bị chặn', await call('GET', '/auth/me', { token: staffToken }), [401, 403]);
   expectStatus('US-18 AC2', 'Mở khóa', await call('POST', `/admin/users/${uid}/unlock`, { token: manager }), [200, 201]);
-  check('US-18 AC2', 'Mở khóa thì đăng nhập lại được', !!(await signIn(username, staff.password)));
+  const unlockedStaffLogin = await signInRaw(username, staff.password);
+  check('US-18 AC2', 'Mở khóa thì đăng nhập lại được', [200, 201].includes(unlockedStaffLogin.status) && !!unlockedStaffLogin.data?.accessToken, `HTTP ${unlockedStaffLogin.status}`);
+  if (unlockedStaffLogin.data?.accessToken) await call('POST', '/auth/logout', { token: unlockedStaffLogin.data.accessToken });
 
   expectStatus('US-18 AC3', 'Đặt lại mật khẩu', await call('POST', `/admin/users/${uid}/reset-password`, { token: manager, body: { newPassword: 'Moi@12345' } }), [200, 201]);
-  check('US-18 AC3', 'Đăng nhập bằng mật khẩu mới', !!(await signIn(username, 'Moi@12345')));
+  const newPasswordLogin = await signInRaw(username, 'Moi@12345');
+  check('US-18 AC3', 'Đăng nhập bằng mật khẩu mới', [200, 201].includes(newPasswordLogin.status) && !!newPasswordLogin.data?.accessToken, `HTTP ${newPasswordLogin.status}`);
+  if (newPasswordLogin.data?.accessToken) await call('POST', '/auth/logout', { token: newPasswordLogin.data.accessToken });
   expectStatus('US-18 AC3', 'Mật khẩu cũ hết hiệu lực', await signInRaw(username, staff.password), 401);
   const temp = await call('POST', `/admin/users/${uid}/reset-password`, { token: manager, body: {} });
-  check('US-18 AC3', 'Bỏ trống thì hệ thống sinh mật khẩu tạm', !!temp.data.temporaryPassword && !!(await signIn(username, temp.data.temporaryPassword)));
+  const temporaryPasswordLogin = temp.data.temporaryPassword ? await signInRaw(username, temp.data.temporaryPassword) : null;
+  check('US-18 AC3', 'Bỏ trống thì hệ thống sinh mật khẩu tạm', !!temp.data.temporaryPassword && [200, 201].includes(temporaryPasswordLogin?.status ?? 0) && !!temporaryPasswordLogin?.data?.accessToken, `HTTP ${temporaryPasswordLogin?.status ?? 'không có mật khẩu tạm'}`);
+  if (temporaryPasswordLogin?.data?.accessToken) await call('POST', '/auth/logout', { token: temporaryPasswordLogin.data.accessToken });
 
   const me = (await call('GET', '/auth/me', { token: manager })).data;
   expectRejected('US-18 AC4', 'Quản lý không tự khóa mình', await call('POST', `/admin/users/${me.id}/lock`, { token: manager, body: {} }));
