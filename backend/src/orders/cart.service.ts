@@ -35,25 +35,20 @@ export class CartService {
       if (!c || !c.isActive) throw new NotFoundException('Combo không tồn tại');
     }
     // Cùng món + cùng ghi chú => cộng dồn số lượng
-    const same = await this.prisma.cartItem.findFirst({
-      where: { sessionId: session.id, menuItemId: dto.menuItemId ?? null, comboId: dto.comboId ?? null, note: dto.note ?? null },
+    await this.prisma.$transaction(async (tx) => {
+      await this.sessions.lockOpenSession(tx, session.id);
+      const same = await tx.cartItem.findFirst({
+        where: { sessionId: session.id, menuItemId: dto.menuItemId ?? null, comboId: dto.comboId ?? null, note: dto.note ?? null },
+      });
+      if (same) {
+        await tx.cartItem.update({
+          where: { id: same.id },
+          data: { quantity: Math.min(MAX_ITEM_QUANTITY, same.quantity + dto.quantity) },
+        });
+      } else {
+        await tx.cartItem.create({ data: { sessionId: session.id, ...dto } });
+      }
     });
-    if (same) {
-      await this.prisma.cartItem.update({
-        where: { id: same.id },
-        data: { quantity: Math.min(MAX_ITEM_QUANTITY, same.quantity + dto.quantity) },
-      });
-    } else {
-      await this.prisma.cartItem.create({
-        data: {
-          sessionId: session.id,
-          menuItemId: dto.menuItemId,
-          comboId: dto.comboId,
-          quantity: dto.quantity,
-          note: dto.note,
-        },
-      });
-    }
     return this.broadcast(session);
   }
 

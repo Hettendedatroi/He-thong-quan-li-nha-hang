@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { CartItem, OrderItemStatus, OrderSource, Prisma, TableSession } from '@prisma/client';
+import { OrderItemStatus, OrderSource, Prisma, TableSession } from '@prisma/client';
 import { assertBranchAccess, scopeBranch } from '../common/utils/branch-scope';
 import { prefixedCode } from '../common/utils/codes';
 import { paged, toSkipTake } from '../common/utils/pagination';
@@ -29,6 +29,7 @@ interface CreateOrderOptions {
   customerId?: number | null;
   note?: string;
   priority?: number;
+  cartItemIds?: number[];
 }
 
 /** FR-10..FR-14, FR-WAT-06, FR-WAT-10, FR-WAT-12 */
@@ -106,26 +107,40 @@ export class OrdersService {
     });
 
     const needsConfirm = opts.source === 'QR' && ordering.requireStaffConfirmation;
-    const order = await this.prisma.order.create({
-      data: {
-        code: prefixedCode('OD'),
-        branchId: session.branchId,
-        sessionId: session.id,
-        tableId: session.tableId,
-        customerId: opts.customerId ?? session.customerId ?? null,
-        createdById: opts.createdById ?? null,
-        source: opts.source,
-        status: needsConfirm ? 'PENDING_CONFIRM' : 'SENT_TO_KITCHEN',
-        priority: opts.priority ?? 0,
-        note: opts.note,
-        sentAt: needsConfirm ? null : now,
-        items: { create: lines },
-      },
-      include: ORDER_INCLUDE,
+    const { order, occupied } = await this.prisma.$transaction(async (tx) => {
+      const active = await this.sessions.lockOpenSession(tx, session.id);
+      if (opts.cartItemIds) {
+        const taken = await tx.cartItem.deleteMany({ where: { sessionId: active.id, id: { in: opts.cartItemIds } } });
+        if (taken.count !== opts.cartItemIds.length) {
+          throw new ConflictException('Giỏ hàng vừa thay đổi. Vui lòng kiểm tra và gửi lại');
+        }
+      }
+      const order = await tx.order.create({
+        data: {
+          code: prefixedCode('OD'),
+          branchId: active.branchId,
+          sessionId: active.id,
+          tableId: active.tableId,
+          customerId: opts.customerId ?? active.customerId,
+          createdById: opts.createdById ?? null,
+          source: opts.source,
+          status: needsConfirm ? 'PENDING_CONFIRM' : 'SENT_TO_KITCHEN',
+          priority: opts.priority ?? 0,
+          note: opts.note,
+          sentAt: needsConfirm ? null : now,
+          items: { create: lines },
+        },
+        include: ORDER_INCLUDE,
+      });
+      const occupied = await tx.diningTable.updateMany({
+        where: { id: active.tableId, status: { not: 'OCCUPIED' } },
+        data: { status: 'OCCUPIED' },
+      });
+      return { order, occupied };
     });
 
     // US-9 AC1: bàn chuyển sang Đang có khách khi đơn đầu tiên tới
-    await this.sessions.markOccupied(session.tableId);
+    if (occupied.count) await this.sessions.emitTable(order.tableId);
 
     // FR-WAT-01: báo phục vụ có đơn mới; FR-KIT-01: đẩy lên KDS
     this.realtime.toBranchStaff(session.branchId, 'order.created', order);
@@ -149,14 +164,11 @@ export class OrdersService {
     const session = await this.sessions.getByToken(token);
     let inputs = dto.items ?? [];
     const fromCart = !inputs.length;
-    let claimed: CartItem[] = [];
+    let cartItemIds: number[] | undefined;
     if (fromCart) {
       const cart = await this.prisma.cartItem.findMany({ where: { sessionId: session.id }, orderBy: { id: 'asc' } });
       if (!cart.length) throw new BadRequestException('Giỏ hàng đang trống');
-      // DoD B-06: "giành" giỏ hàng trước khi tạo đơn để bấm gửi 2 lần cùng lúc không sinh 2 đơn trùng
-      const taken = await this.prisma.cartItem.deleteMany({ where: { id: { in: cart.map((c) => c.id) } } });
-      if (taken.count !== cart.length) throw new ConflictException('Đơn đang được gửi, vui lòng đợi trong giây lát');
-      claimed = cart;
+      cartItemIds = cart.map((c) => c.id);
       inputs = cart.map((c) => ({
         menuItemId: c.menuItemId ?? undefined,
         comboId: c.comboId ?? undefined,
@@ -164,22 +176,12 @@ export class OrdersService {
         note: c.note ?? undefined,
       }));
     }
-    let order: Awaited<ReturnType<OrdersService['createOrder']>>;
-    try {
-      order = await this.createOrder(session, inputs, {
-        source: 'QR',
-        customerId: user?.roleCode === 'CUSTOMER' ? user.id : undefined,
-        note: dto.note,
-      });
-    } catch (err) {
-      // Đơn không hợp lệ (vd món vừa hết) -> trả lại giỏ hàng như cũ
-      if (claimed.length) {
-        await this.prisma.cartItem.createMany({
-          data: claimed.map(({ id: _id, ...c }) => c),
-        });
-      }
-      throw err;
-    }
+    const order = await this.createOrder(session, inputs, {
+      source: 'QR',
+      customerId: user?.roleCode === 'CUSTOMER' ? user.id : undefined,
+      note: dto.note,
+      cartItemIds,
+    });
     if (fromCart) this.realtime.toSession(session.token, 'cart.updated', { items: [], total: 0 });
     return order;
   }

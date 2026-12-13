@@ -385,6 +385,7 @@ model Reservation {
   cancelledAt     DateTime?
   reminderSentAt  DateTime?
   archivedAt      DateTime?
+  qrRevokedAt     DateTime?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 

@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isEmail } from 'class-validator';
+import { HHMM } from '../common/utils/time';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface RestaurantInfo {
@@ -11,6 +13,50 @@ export interface RestaurantInfo {
   address: string;
   openTime: string;
   closeTime: string;
+}
+
+function normalizeRestaurantPatch(patch: Partial<RestaurantInfo>, current: RestaurantInfo): Partial<RestaurantInfo> {
+  const fields = {
+    name: { label: 'Tên nhà hàng', maxLength: 120 },
+    email: { label: 'Email', maxLength: 160 },
+    openTime: { label: 'Giờ mở cửa', maxLength: undefined },
+    closeTime: { label: 'Giờ đóng cửa', maxLength: undefined },
+    logoUrl: { label: 'Đường dẫn ảnh logo', maxLength: 500 },
+  } as const;
+  const normalized = { ...patch };
+  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+    if (!Object.hasOwn(patch, key)) continue;
+    const { label, maxLength } = fields[key];
+    const raw = patch[key];
+    if (typeof raw !== 'string') throw new BadRequestException(`${label} phải là văn bản`);
+    const value = raw.trim();
+    if (maxLength && value.length > maxLength) {
+      throw new BadRequestException(`${label} tối đa ${maxLength} ký tự`);
+    }
+    if (key === 'name' && !/\p{L}/u.test(value)) {
+      throw new BadRequestException('Tên nhà hàng phải chứa ít nhất một chữ cái');
+    }
+    if (key === 'email' && value && !isEmail(value)) throw new BadRequestException('Email không hợp lệ');
+    if ((key === 'openTime' || key === 'closeTime') && value && !HHMM.test(value)) {
+      throw new BadRequestException(`${label} phải có định dạng HH:mm`);
+    }
+    if (key === 'logoUrl' && value && !isLogoUrl(value)) {
+      throw new BadRequestException('Logo phải dùng URL HTTP/HTTPS hoặc đường dẫn /uploads/…');
+    }
+    normalized[key] = value;
+  }
+  const { openTime, closeTime } = { ...current, ...normalized };
+  if (('openTime' in patch || 'closeTime' in patch) && openTime && openTime === closeTime) {
+    throw new BadRequestException('Giờ đóng cửa phải khác giờ mở cửa');
+  }
+  return normalized;
+}
+
+function isLogoUrl(value: string): boolean {
+  if (/^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|gif)$/i.test(value)) return true;
+  if (!/^https?:\/\//i.test(value) || /[\s\\]/.test(value)) return false;
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return !!url?.hostname && !url.username && !url.password;
 }
 
 /** FR-ADM-07: chính sách đặt bàn */
@@ -143,7 +189,10 @@ export class SettingsService {
     if (unknown.length) throw new BadRequestException(`Trường không hợp lệ cho "${key}": ${unknown.join(', ')}`);
 
     const current = await this.get(key);
-    const merged = { ...current, ...patch } as SettingsMap[K];
+    const validated = key === 'restaurant'
+      ? normalizeRestaurantPatch(patch as Partial<RestaurantInfo>, current as RestaurantInfo)
+      : patch;
+    const merged = { ...current, ...validated } as SettingsMap[K];
     await this.prisma.setting.upsert({
       where: { key },
       create: { key, value: merged as unknown as Prisma.InputJsonValue },

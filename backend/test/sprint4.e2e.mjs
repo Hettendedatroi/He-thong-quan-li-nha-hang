@@ -152,6 +152,13 @@ async function main() {
     const tIn = fp.find((t) => t.id === okIn?.data?.reservation?.tableId);
     check('US-11 AC3', 'Bàn chuyển Đang có khách', tIn?.displayStatus === 'OCCUPIED', tIn?.displayStatus);
     expectRejected('US-11 AC4', 'Mã đã dùng báo lỗi', await call('POST', '/reservations/check-in', { token: waiter, body: { code: near.data.code } }));
+    const lookup = `/public/reservations/${near.data.code}?phone=${pNear}`;
+    expectStatus('US-11 QR', 'QR đặt bàn còn hiệu lực trước khi trả bàn', await call('GET', `${lookup}&qr=true`), 200);
+    expectStatus('US-11 QR', 'Đóng phiên đặt bàn chưa gọi món', await call('POST', `/sessions/${okIn.data.session.id}/close`, { token: waiter }), 201);
+    expectRejected('US-11 QR', 'QR đặt bàn hết hạn sau khi trả bàn', await call('GET', `${lookup}&qr=true`), 410);
+    expectRejected('US-11 QR', 'QR đặt bàn đã hết hạn không check-in lại được', await call('POST', '/reservations/check-in', { token: waiter, body: { code: near.data.code } }), 410);
+    const manualLookup = await call('GET', lookup);
+    check('US-11 QR', 'Tra cứu bằng tay vẫn xem được lịch sử và không cấp lại QR', manualLookup.data?.status === 'COMPLETED' && manualLookup.data.qrCode === null);
 
     // ---------------------------------------------------------------- US-5
     section('US-5: khách đánh giá món');

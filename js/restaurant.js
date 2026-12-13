@@ -26,7 +26,7 @@
       if (info.description) $("#restaurant-description").textContent = info.description;
       const logo = $("#restaurant-logo"), mark = $("#restaurant-mark");
       if (info.logoUrl) {
-        logo.src = info.logoUrl;
+        logo.src = new URL(info.logoUrl, new URL(api, location.href).origin).href;
         logo.hidden = false;
         mark.hidden = true;
         logo.onerror = () => { logo.hidden = true; mark.hidden = false; };
@@ -109,43 +109,40 @@
   $$('[data-close-booking]').forEach((button) =>
     button.addEventListener("click", () => bookingResult?.close()),
   );
-  const today = new Date();
-  const dateField = $('input[type="date"]');
-  const localDate = (date) => {
-    const offset = date.getTimezoneOffset() * 60000;
-    return new Date(date.getTime() - offset).toISOString().slice(0, 10);
-  };
-  if (dateField) dateField.value = localDate(today);
-  const timeField = $('[name="time"]');
+  const bookingForm = $("#booking-form");
+  const dateField = bookingForm?.elements.date;
+  const timeField = bookingForm?.elements.time;
+  const restaurantOffset = "+07:00";
+  const localDate = (date) => new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 10);
   const bookingRules = { minAdvanceMinutes: 30, maxAdvanceDays: 30, openTime: "09:00", closeTime: "22:30" };
   const applyBookingLimits = () => {
-    if (!dateField || !timeField) return;
-    const startDay = new Date();
-    const endDay = new Date();
-    endDay.setDate(endDay.getDate() + Number(bookingRules.maxAdvanceDays || 30));
-    const minDate = localDate(startDay), maxDate = localDate(endDay);
-    dateField.min = minDate;
-    dateField.max = maxDate;
-    if (!dateField.value || dateField.value < minDate || dateField.value > maxDate) dateField.value = minDate;
-    const toMinutes = (value) => {
-      const [h, m] = String(value || "").split(":").map(Number);
-      return h * 60 + m;
-    };
-    const open = toMinutes(bookingRules.openTime), close = toMinutes(bookingRules.closeTime);
-    const earliest = Date.now() + Number(bookingRules.minAdvanceMinutes || 0) * 60000;
-    const latest = Date.now() + Number(bookingRules.maxAdvanceDays || 30) * 86400000;
-    const oldValue = timeField.value;
-    const options = [];
-    for (let minute = open; minute < close; minute += 30) {
-      const value = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-      const startAt = new Date(`${dateField.value}T${value}:00+07:00`).getTime();
-      if (startAt < earliest || startAt > latest) continue;
-      options.push(value);
+    if (!dateField) return;
+    const now = Date.now();
+    dateField.min = localDate(new Date(now));
+    dateField.max = localDate(new Date(now + bookingRules.maxAdvanceDays * 86400000));
+    if (!dateField.value) dateField.value = dateField.min;
+  };
+  const readArrival = () => {
+    if (!timeField?.validity.valid || !dateField?.validity.valid) return null;
+    const time = timeField.value.padStart(5, "0");
+    const start = new Date(`${dateField.value}T${time}:00${restaurantOffset}`);
+    if (Number.isNaN(start.getTime())) return null;
+    return { time, start };
+  };
+  const bookingWindowMessage = ({ time, start }) => {
+    const { openTime, closeTime, minAdvanceMinutes, maxAdvanceDays } = bookingRules;
+    const inHours = openTime <= closeTime
+      ? time >= openTime && time < closeTime
+      : time >= openTime || time < closeTime;
+    if (!inHours) return `Nhà hàng nhận khách từ ${openTime} đến ${closeTime}.`;
+    const now = Date.now();
+    if (start.getTime() < now + minAdvanceMinutes * 60000) {
+      return `Vui lòng đặt trước ít nhất ${minAdvanceMinutes} phút.`;
     }
-    timeField.innerHTML = options.length
-      ? options.map((value) => `<option value="${value}">${value}</option>`).join("")
-      : '<option value="">Không còn giờ đặt phù hợp hôm nay</option>';
-    if (options.includes(oldValue)) timeField.value = oldValue;
+    if (start.getTime() > now + maxAdvanceDays * 86400000) {
+      return `Chỉ nhận đặt bàn trong vòng ${maxAdvanceDays} ngày tới.`;
+    }
+    return "";
   };
   const loadBookingRules = async () => {
     try {
@@ -160,12 +157,26 @@
     } catch { /* Giữ các giới hạn mặc định nếu chưa tải được cấu hình. */ }
   };
   let occupancyRequest = 0;
+  const clearOccupancy = (message) => {
+    $("#booking-occupancy-percent").textContent = "—%";
+    $("#booking-occupancy-bar").style.width = "0%";
+    $("#booking-occupancy-caption").textContent = message;
+  };
   const refreshOccupancy = async () => {
-    const date = dateField?.value;
-    const time = $('[name="time"]')?.value;
-    if (!date || !time) return;
     const requestId = ++occupancyRequest;
-    const startAt = new Date(`${date}T${time}:00+07:00`).toISOString();
+    const arrival = readArrival();
+    if (!arrival) {
+      clearOccupancy("Nhập ngày và giờ đến hợp lệ để xem tình trạng bàn.");
+      return;
+    }
+    const message = bookingWindowMessage(arrival);
+    if (message) {
+      clearOccupancy(message);
+      return;
+    }
+    const { time, start } = arrival;
+    const startAt = start.toISOString();
+    clearOccupancy("Đang cập nhật số bàn trống…");
     const params = new URLSearchParams({ branchId: "1", startAt, partySize: "1" });
     try {
       const response = await fetch(`${api}/public/reservations/occupancy?${params}`);
@@ -179,13 +190,12 @@
         : "Chi nhánh chưa có bàn hoạt động.";
     } catch {
       if (requestId !== occupancyRequest) return;
-      $("#booking-occupancy-percent").textContent = "—%";
-      $("#booking-occupancy-bar").style.width = "0%";
-      $("#booking-occupancy-caption").textContent = "Chưa tải được số liệu bàn.";
+      clearOccupancy("Chưa tải được số liệu bàn.");
     }
   };
-  timeField?.addEventListener("change", refreshOccupancy);
+  timeField?.addEventListener("input", refreshOccupancy);
   dateField?.addEventListener("change", () => { applyBookingLimits(); refreshOccupancy(); });
+  applyBookingLimits();
   refreshOccupancy();
   loadBookingRules();
   const connectAvailability = () => {
@@ -219,10 +229,14 @@
       option.querySelector("input").checked = true;
     }),
   );
-  const bookingForm = $("#booking-form");
   if (bookingForm)
     bookingForm.addEventListener("submit", async (event) => {
       event.preventDefault();
+      const arrival = readArrival();
+      if (!arrival) {
+        toast("Vui lòng nhập ngày đến và giờ đến theo dạng HH:mm.");
+        return;
+      }
       const data = new FormData(bookingForm);
       const locationType = {
         "Trong nhà": "INDOOR",
@@ -236,9 +250,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             branchId: 1,
-            startAt: new Date(
-              `${data.get("date")}T${data.get("time")}:00+07:00`,
-            ).toISOString(),
+            startAt: arrival.start.toISOString(),
             partySize: guests,
             locationType,
             customerName: String(data.get("name") || "").trim(),
@@ -268,8 +280,8 @@
         partySize: guests,
       });
       bookingForm.reset();
-      if (dateField) dateField.value = localDate(new Date());
       applyBookingLimits();
+      refreshOccupancy();
       guests = 2;
       const count = $("#guest-count");
       if (count) count.textContent = "2 người";

@@ -1,8 +1,7 @@
 import { PartialType } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
 import { ToBoolean } from '../../common/decorators';
-
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+import { HHMM } from '../../common/utils/time';
 
 export class CreateBranchDto {
   @IsString()

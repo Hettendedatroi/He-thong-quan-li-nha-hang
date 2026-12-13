@@ -83,6 +83,9 @@
     return permissions.includes("*") || permissions.includes(permission);
   };
   const canAny = (permissions) => permissions.some(can);
+  const closeSessionButton = (id, style = "action danger") => can("table.operate")
+    ? `<button class="${style}" data-session-close="${Number(id)}">Đóng phiên</button>`
+    : "";
   const toast = (s) => {
     const t = $("#toast");
     t.textContent = s;
@@ -131,7 +134,7 @@
           load();
         }
       });
-      ["table.updated", "floor.updated"].forEach((event) => realtimeSocket.on(event, () => {
+      ["table.updated", "floor.updated", "session.opened"].forEach((event) => realtimeSocket.on(event, () => {
         if (["#table-map", "#payments"].includes(location.hash)) {
           responseCache.clear();
           load();
@@ -185,7 +188,8 @@
   async function api(path, options = {}) {
     const method = (options.method || "GET").toUpperCase(),
       key = `${method}:${path}`;
-    if (method === "GET") {
+    const cacheable = method === "GET" && options.cache !== "no-store";
+    if (cacheable) {
       const cached = responseCache.get(key);
       if (cached && Date.now() - cached.at < CACHE_MS) return cached.body;
     }
@@ -244,8 +248,8 @@
             : body?.message || `Yêu cầu API thất bại (${res.status})`,
       );
     }
-    if (method === "GET") responseCache.set(key, { body, at: Date.now() });
-    else responseCache.clear();
+    if (cacheable) responseCache.set(key, { body, at: Date.now() });
+    else if (method !== "GET") responseCache.clear();
     return body;
   }
   const query = (obj = {}) => {
@@ -331,18 +335,23 @@
     };
     const permissions = me?.role?.permissions || [];
     const canConfigure = permissions.includes("*") || permissions.includes("table.configure");
-    app.innerHTML = '<div class="account-toolbar"><div><h2>Sơ đồ bàn</h2><p class="muted">Theo dõi bàn và thông tin khách đặt theo khu vực.</p></div><div class="table-map-actions">' + (canConfigure ? '<button class="primary" data-table-new>＋ Thêm bàn</button>' : '') + '<button class="quiet" data-reload>Làm mới</button></div></div>' + (zones.map(z => { const zoneTables = tables.filter(t => t.zoneName === z.name); return zoneTables.length ? `<section><h2>${esc(z.name)}</h2><div class="grid">${zoneTables.map(item => { const displayStatus = item.displayStatus || item.status, r = item.upcomingReservation, session = item.session; return '<article class="card"><strong>' + esc(item.code || item.name || 'Bàn') + '</strong><span class="badge">' + esc(labels[displayStatus] || displayStatus || 'Chưa rõ') + '</span><small>' + esc(item.capacity || 0) + ' chỗ</small>' + (session ? `<small>${session.guestCount || 0} khách · ${session.pendingItems || 0} món chờ · ${session.readyItems || 0} món sẵn sàng · ${(session.openRequests || []).length} yêu cầu</small>` : '') + (r ? '<div class="reservation-on-table"><b>Khách đã đặt</b><span>' + esc(r.customerName) + '</span><span>' + esc(r.customerPhone) + '</span><span>' + esc(r.partySize) + ' khách · ' + esc(new Date(r.startAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) + '</span><small>Mã ' + esc(r.code) + ' · ' + (r.status === 'PENDING' ? 'Chờ xác nhận' : 'Đã xác nhận') + '</small></div>' : '') + '<div class="table-card-actions">' + (canConfigure ? `<button class="quiet" data-table-edit="${item.id}" data-zone-id="${item.zoneId || item.zone?.id || ''}" data-code="${esc(item.code || '')}" data-capacity="${Number(item.capacity || 2)}">Sửa bàn</button><button class="quiet" data-table-delete="${item.id}" data-table-code="${esc(item.code || item.name || '')}">Xóa bàn</button>` : '') + `<button class="quiet" data-table-qr="${item.id}">Mã QR</button></div></article>`; }).join('')}</div></section>` : ''; }).join('') || '<div class="panel empty">Chưa có dữ liệu bàn.</div>');
+    app.innerHTML = '<div class="account-toolbar"><div><h2>Sơ đồ bàn</h2><p class="muted">Theo dõi bàn và thông tin khách đặt theo khu vực.</p></div><div class="table-map-actions">' + (canConfigure ? '<button class="primary" data-table-new>＋ Thêm bàn</button>' : '') + '<button class="quiet" data-reload>Làm mới</button></div></div>' + (zones.map(z => { const zoneTables = tables.filter(t => t.zoneName === z.name); return zoneTables.length ? `<section><h2>${esc(z.name)}</h2><div class="grid">${zoneTables.map(item => { const displayStatus = item.displayStatus || item.status, r = item.upcomingReservation, session = item.session; return '<article class="card"><strong>' + esc(item.code || item.name || 'Bàn') + '</strong><span class="badge">' + esc(labels[displayStatus] || displayStatus || 'Chưa rõ') + '</span><small>' + esc(item.capacity || 0) + ' chỗ</small>' + (session ? `<small>${session.guestCount || 0} khách · ${session.pendingItems || 0} món chờ · ${session.readyItems || 0} món sẵn sàng · ${(session.openRequests || []).length} yêu cầu</small>` : '') + (r ? '<div class="reservation-on-table"><b>Khách đã đặt</b><span>' + esc(r.customerName) + '</span><span>' + esc(r.customerPhone) + '</span><span>' + esc(r.partySize) + ' khách · ' + esc(new Date(r.startAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) + '</span><small>Mã ' + esc(r.code) + ' · ' + (r.status === 'PENDING' ? 'Chờ xác nhận' : 'Đã xác nhận') + '</small></div>' : '') + '<div class="table-card-actions">' + (canConfigure ? `<button class="quiet" data-table-edit="${item.id}" data-zone-id="${item.zoneId || item.zone?.id || ''}" data-code="${esc(item.code || '')}" data-capacity="${Number(item.capacity || 2)}">Sửa bàn</button><button class="quiet" data-table-delete="${item.id}" data-table-code="${esc(item.code || item.name || '')}">Xóa bàn</button>` : '') + (!item.mergedIntoId && session?.canClose ? closeSessionButton(session.id, "quiet") : "") + `<button class="quiet" data-table-qr="${item.id}">Mã QR</button></div></article>`; }).join('')}</div></section>` : ''; }).join('') || '<div class="panel empty">Chưa có dữ liệu bàn.</div>');
   }
 
   async function restaurantSettings() {
     const [info, publicSettings] = await Promise.all([api("/admin/settings/restaurant"), api("/public/settings")]);
     const visible = publicSettings.restaurant || {};
-    app.innerHTML = `<section class="panel"><div class="account-toolbar"><div><h2>Thông tin nhà hàng</h2><p class="muted">Thông tin này được hiển thị trên trang khách và thực đơn.</p></div></div><form id="restaurant-settings-form"><div class="dialog-grid"><label class="span-2">Tên nhà hàng<input name="name" maxlength="120" required value="${esc(info.name || "")}"></label><label>Hotline<input name="hotline" maxlength="40" value="${esc(info.hotline || "")}"></label><label>Email<input name="email" type="email" maxlength="160" value="${esc(info.email || "")}"></label><label class="span-2">Vị trí / địa chỉ<input name="address" maxlength="300" required value="${esc(info.address || visible.address || "")}" placeholder="Số nhà, đường, quận, thành phố"></label><label>Giờ mở cửa<input name="openTime" type="time" required value="${esc(info.openTime || visible.openTime || "10:00")}"></label><label>Giờ đóng cửa<input name="closeTime" type="time" required value="${esc(info.closeTime || visible.closeTime || "22:00")}"></label><label class="span-2">Đường dẫn ảnh logo<input name="logoUrl" type="url" maxlength="500" value="${esc(info.logoUrl || "")}" placeholder="URL ảnh trực tiếp (PNG, JPG, WEBP)"><small class="hint">Link mẫu Canva không phải ảnh trực tiếp. Hãy tải logo từ Canva về máy rồi chọn file bên dưới.</small></label><label class="span-2">Tải logo từ thiết bị<input name="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><small class="hint">Tối đa 5 MB. Nếu chọn file, ảnh tải lên sẽ được dùng thay URL.</small></label><label class="span-2">Mô tả<textarea name="description" rows="4" maxlength="1000">${esc(info.description || "")}</textarea></label></div><div class="dialog-actions"><button class="primary">Lưu thông tin</button></div><p class="error" id="settings-error"></p></form></section>`;
+    app.innerHTML = `<section class="panel"><div class="account-toolbar"><div><h2>Thông tin nhà hàng</h2><p class="muted">Thông tin này được hiển thị trên trang khách và thực đơn.</p></div></div><form id="restaurant-settings-form"><div class="dialog-grid"><label class="span-2">Tên nhà hàng<input name="name" maxlength="120" required value="${esc(info.name || "")}"></label><label>Hotline<input name="hotline" maxlength="40" value="${esc(info.hotline || "")}"></label><label>Email<input name="email" type="email" maxlength="160" value="${esc(info.email || "")}"></label><label class="span-2">Vị trí / địa chỉ<input name="address" maxlength="300" required value="${esc(info.address || visible.address || "")}" placeholder="Số nhà, đường, quận, thành phố"></label><label>Giờ mở cửa<input name="openTime" type="time" required value="${esc(info.openTime || visible.openTime || "10:00")}"></label><label>Giờ đóng cửa<input name="closeTime" type="time" required value="${esc(info.closeTime || visible.closeTime || "22:00")}"></label><label class="span-2">Đường dẫn ảnh logo<input name="logoUrl" type="text" maxlength="500" value="${esc(info.logoUrl || "")}" placeholder="https://… hoặc /uploads/…"><small class="hint">Dán URL ảnh trực tiếp hoặc đường dẫn ảnh đã tải lên.</small></label><label class="span-2">Tải logo từ thiết bị<input name="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><small class="hint">Tối đa 5 MB. Nếu chọn file, ảnh tải lên sẽ được dùng thay URL.</small></label><label class="span-2">Mô tả<textarea name="description" rows="4" maxlength="1000">${esc(info.description || "")}</textarea></label></div><div class="dialog-actions"><button class="primary">Lưu thông tin</button></div><p class="error" id="settings-error"></p></form></section>`;
     $("#restaurant-settings-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.currentTarget);
+      const form = e.currentTarget;
+      const fd = new FormData(form);
       const value = Object.fromEntries(["name", "hotline", "email", "logoUrl", "description", "address", "openTime", "closeTime"].map((key) => [key, String(fd.get(key) || "").trim()]));
+      const error = $("#settings-error");
+      error.textContent = "";
       try {
+        if (!/\p{L}/u.test(value.name)) throw new Error("Tên nhà hàng phải chứa ít nhất một chữ cái");
+        if (value.openTime === value.closeTime) throw new Error("Giờ đóng cửa phải khác giờ mở cửa");
         const file = fd.get("logoFile");
         if (file instanceof File && file.size) {
           const upload = new FormData();
@@ -351,8 +360,10 @@
           value.logoUrl = saved.logoUrl;
         }
         await api("/admin/settings/restaurant", { method: "PUT", body: JSON.stringify({ value }) });
+        form.elements.logoUrl.value = value.logoUrl;
+        form.elements.logoFile.value = "";
         toast("Đã lưu thông tin nhà hàng");
-      } catch (err) { $("#settings-error").textContent = err.message; }
+      } catch (err) { error.textContent = err.message; }
     });
   }
 
@@ -378,9 +389,9 @@
   }
 
   async function showTableQr(id) {
-    const result = await api(`/admin/tables/${id}/qr`);
+    const result = await api(`/admin/tables/${id}/qr`, { cache: "no-store" });
     const f = $("#account-form"); f.dataset.mode = "table-qr";
-    f.innerHTML = `<h2>Mã QR bàn ${esc(result.code)}</h2><p class="hint">Khách quét mã này để mở đúng bàn, chọn món và gửi đơn.</p><div class="qr-preview"><img src="${esc(result.qrDataUrl)}" alt="Mã QR bàn ${esc(result.code)}"><a href="${esc(result.url)}" target="_blank" rel="noopener">${esc(result.url)}</a></div><div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button><a class="primary" href="${esc(result.qrDataUrl)}" download="qr-ban-${esc(result.code)}.png">Tải mã QR</a><a class="secondary" href="${esc(result.url)}" target="_blank" rel="noopener">Mở thử</a></div>`;
+    f.innerHTML = `<h2>Mã QR bàn ${esc(result.code)}</h2><p class="hint">Dán mã này tại bàn. Mỗi lượt khách quét cùng mã để mở phiên gọi món của mình.</p><div class="qr-preview"><img src="${esc(result.qrDataUrl)}" alt="Mã QR bàn ${esc(result.code)}"><a href="${esc(result.url)}" target="_blank" rel="noopener">${esc(result.url)}</a></div><div class="dialog-actions"><button type="button" class="secondary" data-close-account>Đóng</button><a class="primary" href="${esc(result.qrDataUrl)}" download="qr-ban-${esc(result.code)}.png">Tải mã QR</a><a class="secondary" href="${esc(result.url)}" target="_blank" rel="noopener">Mở thử</a></div>`;
     $("#account-dialog").showModal();
   }
 
@@ -523,7 +534,7 @@
   }
   async function payments() {
     const sessions = await api("/sessions" + query({ status: "OPEN" }));
-    const rows = sessions.map((s) => `<tr><td><b>Bàn ${esc(s.table?.code || "—")}</b></td><td>${esc(new Date(s.openedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))}</td><td>${s.guestCount || 0}</td><td>${s._count?.orders || 0}</td><td>${s.customer?.fullName ? esc(s.customer.fullName) : "—"}</td><td>${s._count?.orders ? `<button class="action" data-bill-session="${s.id}">Lập hóa đơn / thanh toán</button>` : '<span class="muted">Chưa gọi món</span>'}</td></tr>`).join("");
+    const rows = sessions.map((s) => `<tr><td><b>Bàn ${esc(s.table?.code || "—")}</b></td><td>${esc(new Date(s.openedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))}</td><td>${s.guestCount || 0}</td><td>${s._count?.orders || 0}</td><td>${s.customer?.fullName ? esc(s.customer.fullName) : "—"}</td><td>${s._count?.orders ? `<button class="action" data-bill-session="${s.id}">Lập hóa đơn / thanh toán</button>` : (s._count?.bills ? '' : closeSessionButton(s.id)) || '<span class="muted">Chưa gọi món</span>'}</td></tr>`).join("");
     app.innerHTML = `<div class="account-toolbar"><div><h2>Bàn đang mở</h2><p class="muted">Chọn bàn để tạo hoặc chỉnh hóa đơn, sau đó xác nhận tiền mặt hoặc chuyển khoản.</p></div><button class="quiet" data-reload>↻ Làm mới</button></div>${table(["Bàn", "Mở lúc", "Khách", "Đơn", "Thành viên", "Thao tác"], rows)}`;
   }
   async function openStaffOrderForm() {
@@ -571,7 +582,7 @@
     f.dataset.mode = "bill"; f.dataset.sessionId = session.id; f.dataset.billId = bill.id;
     const lines = (bill.lines || []).map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.quantity)}</td><td>${money(l.unitPrice)}</td><td>${money(l.amount)}</td></tr>`).join("");
     const payments = (bill.payments || []).map((p) => `<small>${esc(p.method === "CASH" ? "Tiền mặt" : p.method === "BANK_TRANSFER" ? "Chuyển khoản" : p.method)} · ${money(p.amount)} · ${esc(new Date(p.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }))}</small>`).join("<br>");
-    const editFields = canEdit ? `<h3>Thông tin hóa đơn</h3><div class="dialog-grid"><label>Mã voucher<input name="voucherCode" value="${esc(bill.voucherCode || "")}"></label><label>SĐT thành viên<input name="customerPhone" value="${esc(bill.customer?.phone || "")}"></label><label>Điểm đổi<input name="redeemPoints" type="number" min="0" value="${Number(bill.pointsRedeemed || 0)}"></label>${can("bill.discount_override") ? `<label>Giảm giá đặc biệt (₫)<input name="manualDiscount" type="number" min="0" value="${Number(bill.manualDiscount || 0)}"></label><label class="span-2">Lý do giảm giá<input name="manualDiscountReason" maxlength="300" value="${esc(bill.manualDiscountReason || "")}"></label>` : ""}</div>` : "";
+    const editFields = canEdit ? `<h3>Thông tin hóa đơn</h3><div class="dialog-grid"><label>Mã voucher<input name="voucherCode" value="${esc(bill.voucherCode || "")}"></label><label>SĐT thành viên<input name="customerPhone" value="${esc(bill.customer?.phone || "")}"></label><label>Điểm đổi<input name="redeemPoints" type="number" min="0" value="${Number(bill.pointsRedeemed || 0)}"></label>${can("bill.discount_override") ? `<label>Giảm giá đặc biệt (₫)<input name="manualDiscount" type="number" min="0" value="${Number(bill.manualDiscount || 0)}"><small class="hint">Tối đa ${Number(bill.maxManualDiscountPercent)}% sau giảm món và voucher.</small></label><label class="span-2">Lý do giảm giá<input name="manualDiscountReason" maxlength="300" value="${esc(bill.manualDiscountReason || "")}"></label>` : ""}</div>` : "";
     const paymentFields = canPay && bill.status === "OPEN" && remaining > 0 ? `<h3>Ghi nhận thanh toán</h3><div class="dialog-grid"><label>Phương thức<select name="method"><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label><label>Số tiền nhận (₫)<input name="amount" type="number" min="1" value="${remaining}" required></label><label class="span-2">Mã giao dịch (nếu chuyển khoản)<input name="reference" maxlength="100"></label><label class="span-2">Ghi chú<input name="note" maxlength="300"></label></div>` : "";
     f.innerHTML = `<h2>${canEdit ? "Hóa đơn" : "Thanh toán hóa đơn"} · Bàn ${esc(session.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p>${editFields}<div class="panel bill-lines-panel"><table class="bill-lines-table"><thead><tr><th>Món</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><p>Tạm tính: <b>${money(bill.subtotal)}</b> · Giảm món: ${money(bill.itemDiscount)} · Voucher: ${money(bill.voucherDiscount)} · Phí: ${money(bill.serviceCharge)} · VAT: ${money(bill.vatAmount)}</p><h2>Tổng: ${money(bill.total)} · Đã thu: ${money(bill.paidAmount)} · Còn lại: ${money(remaining)}</h2>${payments}</div>${paymentFields}<div class="dialog-actions"><button type="button" class="secondary no-print" data-close-account>Đóng</button><button type="button" class="secondary no-print" data-bill-print>In hóa đơn</button>${canEdit ? '<button class="primary no-print">Cập nhật hóa đơn</button>' : ""}${canPay && bill.status === "OPEN" && remaining > 0 ? '<button type="button" class="primary no-print" data-bill-pay>Xác nhận thanh toán</button>' : ""}</div><p class="error no-print" id="account-error"></p>`;
     $("#account-dialog").showModal();
@@ -579,7 +590,7 @@
   function renderPaidBillReceipt(bill) {
     const f = $("#account-form");
     const lines = (bill.lines || []).map((line) => `<tr><td>${esc(line.name)}</td><td>${esc(line.quantity)}</td><td>${money(line.unitPrice)}</td><td>${money(line.amount)}</td></tr>`).join("");
-    f.innerHTML = `<h2>Hóa đơn đã thanh toán · Bàn ${esc(bill.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p><div class="panel bill-lines-panel"><table class="bill-lines-table"><thead><tr><th>Món</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><h2>Tổng thanh toán: ${money(bill.total)}</h2></div><div class="panel review-qr-receipt no-print"><h3>Chia sẻ đánh giá bữa ăn</h3><p class="hint">Khách quét mã này để mở trang đánh giá riêng cho hóa đơn ${esc(bill.code)}. Mỗi hóa đơn chỉ gửi được một đánh giá.</p>${bill.reviewQrCode ? `<img src="${esc(bill.reviewQrCode)}" alt="QR đánh giá hóa đơn ${esc(bill.code)}"><a href="${esc(bill.reviewUrl)}" target="_blank" rel="noopener">${esc(bill.reviewUrl)}</a>` : '<p class="error">Chưa tạo được mã QR đánh giá. Hãy thử mở lại hóa đơn đã thanh toán.</p>'}</div><div class="dialog-actions no-print"><button type="button" class="secondary" data-close-account>Đóng</button><button type="button" class="primary" data-bill-print>In hóa đơn</button></div>`;
+    f.innerHTML = `<h2>Hóa đơn đã thanh toán · Bàn ${esc(bill.table?.code || "—")}</h2><p class="hint">Mã ${esc(bill.code)} · ${esc(statusName(bill.status))}</p><div class="panel bill-lines-panel"><table class="bill-lines-table"><thead><tr><th>Món</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>${lines}</tbody></table><h2>Tổng thanh toán: ${money(bill.total)}</h2></div><section class="panel review-qr-receipt${bill.reviewQrCode ? "" : " no-print"}"><h3>Đánh giá bữa ăn</h3><p class="hint">Quét mã QR để gửi đánh giá cho hóa đơn này.</p>${bill.reviewQrCode ? `<img src="${esc(bill.reviewQrCode)}" alt="QR đánh giá hóa đơn ${esc(bill.code)}"><a class="no-print" href="${esc(bill.reviewUrl)}" target="_blank" rel="noopener">${esc(bill.reviewUrl)}</a>` : '<p class="error">Chưa tạo được mã QR đánh giá. Hãy thử mở lại hóa đơn đã thanh toán.</p>'}</section><div class="dialog-actions no-print"><button type="button" class="secondary" data-close-account>Đóng</button><button type="button" class="primary" data-bill-print>In hóa đơn</button></div>`;
     const dialog = $("#account-dialog");
     if (!dialog.open) dialog.showModal();
   }
@@ -934,8 +945,25 @@
     }
     const billSession = e.target.closest("[data-bill-session]");
     if (billSession) return openBill(Number(billSession.dataset.billSession));
+    const closeSession = e.target.closest("[data-session-close]");
+    if (closeSession) {
+      if (!confirm("Đóng phiên chưa gọi món và trả bàn về trống? Giỏ hàng của phiên sẽ được xóa.")) return;
+      closeSession.disabled = true;
+      try {
+        await api(`/sessions/${Number(closeSession.dataset.sessionClose)}/close`, { method: "POST" });
+        toast("Đã đóng phiên và trả bàn");
+        await load();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        closeSession.disabled = false;
+      }
+      return;
+    }
     const billPrint = e.target.closest("[data-bill-print]");
     if (billPrint) {
+      const reviewImage = $("#account-dialog .review-qr-receipt img");
+      if (reviewImage?.decode) await reviewImage.decode().catch(() => {});
       document.body.classList.add("print-bill");
       window.addEventListener("afterprint", () => document.body.classList.remove("print-bill"), { once: true });
       window.print();

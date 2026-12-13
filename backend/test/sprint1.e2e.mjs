@@ -171,14 +171,19 @@ async function main() {
 
   const oldInfo = (await call('GET', '/admin/settings/restaurant', { token: manager })).data;
   const oldBranch = (await call('GET', '/admin/branches', { token: manager })).data.find((b) => b.id === 1);
-  await call('PUT', '/admin/settings/restaurant', { token: manager, body: { value: { ...oldInfo, name: 'Nhà hàng Test S1' } } });
+  const saveRestaurant = (value) => call('PUT', '/admin/settings/restaurant', { token: manager, body: { value } });
+  for (const invalid of [{ name: '   ' }, { email: 'abc@' }, { openTime: '24:00' }, { openTime: '09:00', closeTime: '09:00' }]) {
+    expectRejected('US-17 AC3', `Từ chối thông tin sai ${JSON.stringify(invalid)}`, await saveRestaurant(invalid));
+  }
+  const logoUrl = '/uploads/restaurant/test-logo.png';
+  expectStatus('US-17 AC3', 'Lưu đường dẫn logo do hệ thống tải lên', await saveRestaurant({ name: 'Nhà hàng Test S1', logoUrl }), 200);
   const branchEdit = await call('PATCH', '/admin/branches/1', { token: manager, body: { address: '1 Đường Test S1', openTime: '08:00', closeTime: '22:30' } });
   expectStatus('US-17 AC3', 'Sửa địa chỉ, giờ mở cửa', branchEdit, 200);
   expectRejected('US-17 AC3', 'Giờ mở cửa sai định dạng', await call('PATCH', '/admin/branches/1', { token: manager, body: { openTime: '25:99' } }));
   const shown = (await call('GET', '/public/menu')).data.restaurant;
   check('US-17 AC3', 'Tên, địa chỉ, giờ mở cửa hiện trên trang thực đơn',
-    shown?.name === 'Nhà hàng Test S1' && shown?.address === '1 Đường Test S1' && shown?.openTime === '08:00' && shown?.closeTime === '22:30', JSON.stringify(shown));
-  await call('PUT', '/admin/settings/restaurant', { token: manager, body: { value: oldInfo } });
+    shown?.name === 'Nhà hàng Test S1' && shown?.logoUrl === logoUrl && shown?.address === '1 Đường Test S1' && shown?.openTime === '08:00' && shown?.closeTime === '22:30', JSON.stringify(shown));
+  await saveRestaurant(oldInfo);
   await call('PATCH', '/admin/branches/1', { token: manager, body: { address: oldBranch.address, openTime: oldBranch.openTime, closeTime: oldBranch.closeTime } });
 
   const sold = (await publicItems()).find((i) => i.inStock);

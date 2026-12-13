@@ -59,67 +59,77 @@ export class TableSessionsService {
     return this.prisma.tableSession.findFirst({ where: { tableId, status: 'OPEN' } });
   }
 
+  async lockTable(tx: Prisma.TransactionClient, tableId: number) {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(${2_000_000 + tableId}::bigint)::text`;
+  }
+
   async openForTable(tableId: number, opts: OpenSessionOptions = {}) {
     const occupy = opts.occupy ?? true;
     const table = await this.resolvePrimaryTable(tableId);
-    const existing = await this.findOpenSession(table.id);
-    if (existing) {
-      let session = existing;
-      const canAttachReservation = !!opts.reservationId && !existing.reservationId &&
-        (await this.prisma.order.count({ where: { sessionId: existing.id } })) === 0;
-      if ((opts.customerId && !existing.customerId) || canAttachReservation) {
-        session = await this.prisma.tableSession.update({
-          where: { id: existing.id },
+    // Khóa theo bàn để 2 người quét QR cùng lúc không tạo 2 phiên
+    const { session, created, statusChanged } = await this.prisma.$transaction(async (tx) => {
+      await this.lockTable(tx, table.id);
+      const candidate = await tx.tableSession.findFirst({ where: { tableId: table.id, status: 'OPEN' } });
+      const existing = candidate ? await this.lockSession(tx, candidate.id) : null;
+      const active = existing?.status === 'OPEN' && existing.tableId === table.id ? existing : null;
+      let session;
+      if (active) {
+        const customerId = !active.customerId ? opts.customerId ?? undefined : undefined;
+        const attachReservation = !!opts.reservationId && !active.reservationId &&
+          (await tx.order.count({ where: { sessionId: active.id } })) === 0;
+        session = customerId || attachReservation
+          ? await tx.tableSession.update({
+              where: { id: active.id },
+              data: {
+                customerId,
+                reservationId: attachReservation ? opts.reservationId : undefined,
+                guestCount: attachReservation ? opts.guestCount : undefined,
+              },
+            })
+          : active;
+      } else {
+        session = await tx.tableSession.create({
           data: {
-            ...(opts.customerId && !existing.customerId ? { customerId: opts.customerId } : {}),
-            ...(canAttachReservation ? {
-              reservationId: opts.reservationId,
-              guestCount: opts.guestCount ?? existing.guestCount,
-            } : {}),
+            token: randomToken(24),
+            branchId: table.branchId,
+            tableId: table.id,
+            guestCount: opts.guestCount ?? 1,
+            customerId: opts.customerId,
+            reservationId: opts.reservationId,
+            openedById: opts.openedById,
           },
         });
       }
-      const status = occupy ? await this.markOccupied(table.id) : table.status;
-      return { session, table: { ...table, status }, created: false };
-    }
-    // Khóa theo bàn để 2 người quét QR cùng lúc không tạo 2 phiên
-    const session = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${2_000_000 + table.id}::bigint)::text`;
-      const again = await tx.tableSession.findFirst({ where: { tableId: table.id, status: 'OPEN' } });
-      if (again) return again;
-      const created = await tx.tableSession.create({
-        data: {
-          token: randomToken(24),
-          branchId: table.branchId,
-          tableId: table.id,
-          guestCount: opts.guestCount ?? 1,
-          customerId: opts.customerId ?? null,
-          reservationId: opts.reservationId ?? null,
-          openedById: opts.openedById ?? null,
-        },
-      });
-      if (occupy) await tx.diningTable.update({ where: { id: table.id }, data: { status: 'OCCUPIED' } });
-      return created;
+      const statusChanged = occupy && (await tx.diningTable.updateMany({
+        where: { id: table.id, status: { not: 'OCCUPIED' } },
+        data: { status: 'OCCUPIED' },
+      })).count > 0;
+      return { session, created: !active, statusChanged };
     });
 
-    this.realtime.toBranchStaff(table.branchId, 'session.opened', {
-      sessionId: session.id,
-      tableId: table.id,
-      tableCode: table.code,
-      guestCount: session.guestCount,
-    });
-    if (occupy) await this.emitTable(table.id);
-    return { session, table: { ...table, status: occupy ? ('OCCUPIED' as TableStatus) : table.status }, created: true };
+    if (created) {
+      this.realtime.toBranchStaff(table.branchId, 'session.opened', {
+        sessionId: session.id,
+        tableId: table.id,
+        tableCode: table.code,
+        guestCount: session.guestCount,
+      });
+    }
+    if (statusChanged) await this.emitTable(table.id);
+    return { session, table: { ...table, status: occupy ? ('OCCUPIED' as const) : table.status }, created };
   }
 
-  /** US-9 AC1: chuyển bàn sang Đang có khách (khi đơn đầu tiên tới / nhân viên xếp khách) */
-  async markOccupied(tableId: number): Promise<TableStatus> {
-    const r = await this.prisma.diningTable.updateMany({
-      where: { id: tableId, status: { not: 'OCCUPIED' } },
-      data: { status: 'OCCUPIED' },
-    });
-    if (r.count) await this.emitTable(tableId);
-    return 'OCCUPIED';
+  private async lockSession(tx: Prisma.TransactionClient, sessionId: number) {
+    await tx.$queryRaw`SELECT id FROM "TableSession" WHERE id = ${sessionId} FOR UPDATE`;
+    const session = await tx.tableSession.findUnique({ where: { id: sessionId } });
+    if (!session) throw new NotFoundException('Không tìm thấy phiên bàn');
+    return session;
+  }
+
+  async lockOpenSession(tx: Prisma.TransactionClient, sessionId: number) {
+    const session = await this.lockSession(tx, sessionId);
+    if (session.status !== 'OPEN') throw new GoneException('Phiên bàn đã kết thúc, vui lòng quét lại mã QR trên bàn');
+    return session;
   }
 
   /** Phiên đang mở có ít nhất 1 đơn (= bàn thực sự có khách đang dùng) */
@@ -130,17 +140,27 @@ export class TableSessionsService {
   }
 
   /** Đóng phiên mở nhưng chưa gọi món nào (vd khách quét QR rồi bỏ đi) */
-  async closeEmptySessions(tableId: number) {
-    await this.prisma.tableSession.updateMany({
-      where: { tableId, status: 'OPEN', orders: { none: {} } },
-      data: { status: 'CLOSED', closedAt: new Date() },
-    });
+  async closeEmptySessions(tableId: number, db?: Prisma.TransactionClient) {
+    const close = async (tx: Prisma.TransactionClient) => {
+      await this.lockTable(tx, tableId);
+      const candidate = await tx.tableSession.findFirst({ where: { tableId, status: 'OPEN' } });
+      if (!candidate) return;
+      const session = await this.lockSession(tx, candidate.id);
+      if (session.status !== 'OPEN' || session.tableId !== tableId) return;
+      const result = await tx.tableSession.updateMany({
+        where: { id: session.id, orders: { none: {} }, bills: { none: {} } },
+        data: { status: 'CLOSED', closedAt: new Date() },
+      });
+      if (!result.count && db) throw new ConflictException('Bàn đã có đơn món hoặc hóa đơn');
+      return result.count ? session : undefined;
+    };
+    return db ? close(db) : this.prisma.$transaction(close);
   }
 
   /** FR-07: khách quét QR tại bàn -> nhận token phiên để xem menu & gọi món */
   async openFromQr(qrToken: string, user?: AuthUser) {
     const scanned = await this.prisma.diningTable.findUnique({ where: { qrToken }, include: { branch: true } });
-    if (!scanned || !scanned.isActive || !scanned.branch.isActive) throw new NotFoundException('Mã QR không hợp lệ');
+    if (!scanned || !scanned.isActive || !scanned.branch.isActive) throw new NotFoundException('Mã QR bàn không hợp lệ');
     const customerId = user?.roleCode === 'CUSTOMER' ? user.id : undefined;
     const now = new Date();
     // Khách quét QR tại bàn đã đặt trong cửa sổ check-in: gắn phiên QR với đặt chỗ,
@@ -250,7 +270,7 @@ export class TableSessionsService {
       include: {
         table: { select: { id: true, code: true, zoneId: true } },
         customer: { select: { id: true, fullName: true } },
-        _count: { select: { orders: true } },
+        _count: { select: { orders: true, bills: true } },
       },
       orderBy: { openedAt: status === 'OPEN' ? 'asc' : 'desc' },
       take: status === 'OPEN' ? undefined : 100,
@@ -289,19 +309,17 @@ export class TableSessionsService {
     }
     await this.closeEmptySessions(to.id);
     const fromTableId = session.tableId;
-    await this.prisma.$transaction([
-      this.prisma.tableSession.update({ where: { id: sessionId }, data: { tableId: to.id } }),
-      this.prisma.serviceRequest.updateMany({
+    await this.prisma.$transaction(async (tx) => {
+      const active = await this.lockOpenSession(tx, sessionId);
+      if (active.tableId !== fromTableId) throw new ConflictException('Phiên vừa được chuyển bàn');
+      await tx.tableSession.update({ where: { id: sessionId }, data: { tableId: to.id } });
+      await tx.serviceRequest.updateMany({
         where: { sessionId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
         data: { tableId: to.id },
-      }),
-      this.prisma.diningTable.update({ where: { id: to.id }, data: { status: 'OCCUPIED' } }),
-      this.prisma.diningTable.update({ where: { id: fromTableId }, data: { status: 'AVAILABLE' } }),
-      this.prisma.diningTable.updateMany({
-        where: { mergedIntoId: fromTableId },
-        data: { mergedIntoId: null, status: 'AVAILABLE' },
-      }),
-    ]);
+      });
+      await tx.diningTable.update({ where: { id: to.id }, data: { status: 'OCCUPIED' } });
+      await this.releaseTableGroup(tx, fromTableId);
+    });
     await this.audit.log({
       userId: user.id,
       action: 'session.move',
@@ -335,6 +353,9 @@ export class TableSessionsService {
 
     const sourceOrderIds = [...new Set(items.map((i) => i.orderId))];
     await this.prisma.$transaction(async (tx) => {
+      for (const id of [sessionId, target.id].sort((a, b) => a - b)) {
+        await this.lockOpenSession(tx, id);
+      }
       const order = await tx.order.create({
         data: {
           code: prefixedCode('OD'),
@@ -374,26 +395,68 @@ export class TableSessionsService {
     return { from: await this.detail({ id: sessionId }), to: await this.detail({ id: target.id }) };
   }
 
-  /** Đóng phiên sau thanh toán và trả bàn về Trống */
-  async close(sessionId: number) {
-    const session = await this.prisma.tableSession.findUnique({ where: { id: sessionId } });
-    if (!session || session.status === 'CLOSED') return;
-    await this.prisma.$transaction([
-      this.prisma.tableSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', closedAt: new Date() } }),
-      this.prisma.diningTable.update({ where: { id: session.tableId }, data: { status: 'AVAILABLE' } }),
-      this.prisma.diningTable.updateMany({
-        where: { mergedIntoId: session.tableId },
-        data: { mergedIntoId: null, status: 'AVAILABLE' },
-      }),
-      this.prisma.cartItem.deleteMany({ where: { sessionId } }),
-      ...(session.reservationId
-        ? [this.prisma.reservation.update({ where: { id: session.reservationId }, data: { status: 'COMPLETED' } })]
-        : []),
-    ]);
+  async closeEmpty(user: AuthUser, sessionId: number) {
+    const session = await this.close(sessionId, user);
+    if (session) {
+      await this.audit.log({ userId: user.id, action: 'session.close_empty', entity: 'TableSession', entityId: sessionId });
+    }
+    return { id: sessionId, status: 'CLOSED' };
+  }
+
+  /** Đóng phiên và trả bàn về Trống. Nhân viên chỉ được đóng thủ công phiên chưa có đơn hay hóa đơn. */
+  async close(sessionId: number, user?: AuthUser) {
+    const session = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockSession(tx, sessionId);
+      if (user) assertBranchAccess(user, current.branchId);
+      if (current.status === 'CLOSED') return null;
+      if (user) {
+        const [orders, bills] = await Promise.all([
+          tx.order.count({ where: { sessionId } }),
+          tx.bill.count({ where: { sessionId } }),
+        ]);
+        if (orders || bills) throw new ConflictException('Bàn đã có đơn món hoặc hóa đơn, không thể đóng phiên ở đây');
+      }
+      const closedAt = new Date();
+      await tx.tableSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', closedAt } });
+      await this.releaseTableGroup(tx, current.tableId);
+      await tx.cartItem.deleteMany({ where: { sessionId } });
+      if (user) {
+        await tx.serviceRequest.updateMany({
+          where: { sessionId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+          data: { status: 'CANCELLED', handledById: user.id, resolvedAt: closedAt },
+        });
+      }
+      const reservation = current.reservationId
+        ? await tx.reservation.updateMany({
+            where: { id: current.reservationId, ...(user ? { status: 'CHECKED_IN' } : {}) },
+            data: { status: 'COMPLETED', qrRevokedAt: closedAt },
+          })
+        : null;
+      if (current.reservationId && !reservation?.count) {
+        await tx.reservation.updateMany({
+          where: { id: current.reservationId, qrRevokedAt: null },
+          data: { qrRevokedAt: closedAt },
+        });
+      }
+      return { ...current, reservationCompleted: !!reservation?.count };
+    });
+    if (!session) return;
     this.realtime.toSession(session.token, 'session.closed', { sessionId });
     this.realtime.toBranchStaff(session.branchId, 'floor.updated', { branchId: session.branchId });
+    if (user && session.reservationCompleted) {
+      this.realtime.toBranchStaff(session.branchId, 'reservation.updated', { id: session.reservationId, status: 'COMPLETED' });
+    }
     // BUG-05: màn hình Bếp tải lại hàng đợi, đơn của bàn vừa thanh toán biến mất
     this.realtime.toKitchen(session.branchId, 'kitchen.queue-updated', { sessionId, tableId: session.tableId, reason: 'SESSION_CLOSED' });
+    return session;
+  }
+
+  private async releaseTableGroup(tx: Prisma.TransactionClient, tableId: number) {
+    await tx.diningTable.update({ where: { id: tableId }, data: { status: 'AVAILABLE' } });
+    await tx.diningTable.updateMany({
+      where: { mergedIntoId: tableId },
+      data: { mergedIntoId: null, status: 'AVAILABLE' },
+    });
   }
 
   async emitTable(tableId: number) {

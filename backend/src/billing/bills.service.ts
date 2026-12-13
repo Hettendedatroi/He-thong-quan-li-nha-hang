@@ -70,6 +70,7 @@ interface Line {
 }
 
 const vnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+const MAX_MANUAL_DISCOUNT_PERCENT = 20;
 
 /** FR-WAT-13 (hóa đơn, tách bill, voucher), FR-WAT-14 (thanh toán), FR-WAT-16 (hoàn tiền / hủy / giảm giá đặc biệt) */
 @Injectable()
@@ -154,6 +155,7 @@ export class BillsService {
     const bill = await this.prisma.$transaction(async (tx) => {
       // DoD B-06: khóa theo phiên bàn để 2 lần bấm "Lập hóa đơn" đồng thời không tạo 2 hóa đơn
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(3, ${session.id}::int)::text`;
+      await this.sessions.lockOpenSession(tx, session.id);
       const current = await tx.bill.findMany({ where: { sessionId: session.id } });
       if (current.some((b) => b.status === 'PAID' || b.status === 'REFUNDED')) {
         throw new ConflictException('Bàn này đã thanh toán');
@@ -237,6 +239,12 @@ export class BillsService {
     if (manualDiscount > base) {
       throw new BadRequestException(
         `Số tiền giảm (${vnd(manualDiscount)}) lớn hơn số tiền còn lại của hóa đơn (${vnd(base)}). Vui lòng nhập lại`,
+      );
+    }
+    const maxManualDiscount = Math.floor((base * MAX_MANUAL_DISCOUNT_PERCENT) / 100);
+    if (manualDiscount > maxManualDiscount) {
+      throw new BadRequestException(
+        `Giảm giá đặc biệt tối đa ${MAX_MANUAL_DISCOUNT_PERCENT}% (${vnd(maxManualDiscount)}) sau giảm món và voucher`,
       );
     }
     base -= manualDiscount;
@@ -607,7 +615,10 @@ export class BillsService {
       hasReference: !!encryptedDetails,
       details: canSee && encryptedDetails ? this.safeDecrypt(encryptedDetails) : undefined,
     }));
-    return { ...bill, payments } as Omit<T, 'payments'> & { payments: typeof payments };
+    return { ...bill, payments, maxManualDiscountPercent: MAX_MANUAL_DISCOUNT_PERCENT } as Omit<T, 'payments'> & {
+      payments: typeof payments;
+      maxManualDiscountPercent: number;
+    };
   }
 
   private safeDecrypt(payload: string) {

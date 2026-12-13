@@ -16,6 +16,7 @@ body { min-width: 320px; background: #faf8f3; color: #26362f; }
   background: var(--menu-green);
   color: #fff;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -24,6 +25,16 @@ body { min-width: 320px; background: #faf8f3; color: #26362f; }
 .public-head a { color: #fff; text-decoration: none; }
 .public-head a:hover { text-decoration: underline; }
 .public-head b { letter-spacing: .12em; font-size: 13px; }
+.public-head .booking-lookup {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #ffffff80;
+  border-radius: 8px;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .menu-wrap { width: min(1100px, 100%); margin: 36px auto 90px; padding: 0 24px; }
 .menu-wrap h1 { margin: 14px 0 8px; color: var(--menu-green); font-size: clamp(30px, 4vw, 44px); line-height: 1.12; }
 .menu-wrap > p { max-width: 680px; color: var(--menu-muted); line-height: 1.65; }

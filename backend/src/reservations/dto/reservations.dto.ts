@@ -22,13 +22,15 @@ import { ToBoolean } from '../../common/decorators';
 
 /** US-4 AC1: số khách mỗi lượt đặt bàn 1-12 */
 export const MAX_PARTY_SIZE = 12;
+const BOOKING_TIME_WITH_ZONE = /T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export class AvailabilityQueryDto {
   @IsInt()
   branchId: number;
 
   /** Thời điểm đến, ISO 8601 có múi giờ, vd: 2026-10-20T19:00:00+07:00 */
-  @IsDateString()
+  @IsDateString({ strict: true })
+  @Matches(BOOKING_TIME_WITH_ZONE, { message: 'Thời gian phải có giờ và múi giờ' })
   startAt: string;
 
   @IsInt()
@@ -52,8 +54,9 @@ export class CreateReservationDto extends AvailabilityQueryDto {
   @IsInt()
   tableId?: number;
 
+  @Transform(({ obj }) => typeof obj.customerName === 'string' ? obj.customerName.trim() : obj.customerName)
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\p{L}/u, { message: 'Tên khách hàng phải chứa ít nhất một chữ cái' })
   @MaxLength(100)
   customerName: string;
 
@@ -61,6 +64,8 @@ export class CreateReservationDto extends AvailabilityQueryDto {
   customerPhone: string;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || undefined : value)
+  @MaxLength(160)
   @IsEmail()
   customerEmail?: string;
 
@@ -81,6 +86,11 @@ export class GuestLookupQueryDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  @IsOptional()
+  @ToBoolean()
+  @IsBoolean()
+  qr?: boolean;
 }
 
 export class UpdateReservationDto {
@@ -89,7 +99,8 @@ export class UpdateReservationDto {
   phone?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
+  @Matches(BOOKING_TIME_WITH_ZONE, { message: 'Thời gian phải có giờ và múi giờ' })
   startAt?: string;
 
   @IsOptional()

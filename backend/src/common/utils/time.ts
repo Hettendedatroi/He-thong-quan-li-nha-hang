@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 
 export const APP_TIMEZONE = process.env.APP_TIMEZONE ?? 'Asia/Ho_Chi_Minh';
 export const APP_UTC_OFFSET = process.env.APP_UTC_OFFSET ?? '+07:00';
+export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 

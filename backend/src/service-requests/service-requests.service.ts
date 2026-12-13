@@ -78,17 +78,20 @@ export class ServiceRequestsService {
       );
     }
 
-    const request = await this.prisma.serviceRequest.create({
-      data: {
-        branchId: session.branchId,
-        sessionId: session.id,
-        tableId: session.tableId,
-        type: dto.type,
-        priority: DEFAULT_PRIORITY[dto.type],
-        message: dto.message,
-        orderItemId: dto.orderItemId,
-      },
-      include: INCLUDE,
+    const request = await this.prisma.$transaction(async (tx) => {
+      const active = await this.sessions.lockOpenSession(tx, session.id);
+      return tx.serviceRequest.create({
+        data: {
+          branchId: active.branchId,
+          sessionId: active.id,
+          tableId: active.tableId,
+          type: dto.type,
+          priority: DEFAULT_PRIORITY[dto.type],
+          message: dto.message,
+          orderItemId: dto.orderItemId,
+        },
+        include: INCLUDE,
+      });
     });
     // FR-WAT-01: popup + âm thanh trên máy phục vụ
     this.realtime.toBranchStaff(session.branchId, 'service-request.created', request);

@@ -105,6 +105,12 @@ export class TableSessionsController {
     return this.sessions.update(user, id, dto);
   }
 
+  @Post(':id/close')
+  @RequirePermissions(PERMISSIONS.TABLE_OPERATE)
+  close(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.sessions.closeEmpty(user, id);
+  }
+
   /** FR-WAT-07: đổi bàn */
   @Post(':id/move')
   @RequirePermissions(PERMISSIONS.TABLE_OPERATE)

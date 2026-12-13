@@ -4,8 +4,8 @@
   const price = n => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
   const api = ['localhost:5173','127.0.0.1:5173'].includes(location.host) ? 'http://127.0.0.1:3000/api' : '/api';
   const qr = new URLSearchParams(location.search).get('table');
-  const sessionKey = qr ? `restaurant_table_session_${qr}` : '';
-  let sessionToken = sessionKey ? sessionStorage.getItem(sessionKey) : '';
+  let sessionToken = '';
+  let sessionClosed = false;
   let tableInfo = null;
   let menuData = null;
   let cart = { items: [], total: 0 };
@@ -16,34 +16,45 @@
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.message || `Lỗi ${response.status}`);
+    if (!response.ok) {
+      throw Object.assign(new Error(data.message || `Lỗi ${response.status}`), { status: response.status });
+    }
     return data;
   }
 
   async function initTable() {
-    if (!qr) return;
+    if (!qr || sessionClosed) return;
     try {
-      if (!sessionToken) {
-        const session = await request(`/public/tables/${encodeURIComponent(qr)}/session`, { method: 'POST', body: '{}' });
-        sessionToken = session.sessionToken;
-        sessionStorage.setItem(sessionKey, sessionToken);
-        tableInfo = session.table;
-      } else {
-        const session = await request(`/public/sessions/${encodeURIComponent(sessionToken)}`);
-        tableInfo = { code: session.table?.code, zone: session.table?.zone?.name };
-      }
+      const session = await request(`/public/tables/${encodeURIComponent(qr)}/session`, { method: 'POST', body: '{}' });
+      if (sessionClosed) return;
+      sessionToken = session.sessionToken;
+      tableInfo = session.table;
       cart = await request(`/public/sessions/${encodeURIComponent(sessionToken)}/cart`);
     } catch (error) {
+      if (error.status === 410) {
+        endTableSession();
+        return;
+      }
       sessionToken = '';
-      sessionStorage.removeItem(sessionKey);
       showNotice(`Không mở được phiên bàn: ${error.message}. Hãy quét lại QR trên bàn.`);
     }
   }
 
-  async function load() {
+  function endTableSession() {
+    sessionClosed = true;
+    sessionToken = '';
+    tableInfo = null;
+    cart = { items: [], total: 0 };
+    document.querySelector('#menu-dialog')?.close();
+    if (menuData) render();
+    renderCartButton();
+    showNotice('Phiên gọi món đã kết thúc. Quét lại mã QR trên bàn để bắt đầu phiên mới.');
+  }
+
+  async function load({ bindTable = false } = {}) {
     root.innerHTML = '<p>Đang tải thực đơn…</p>';
     try {
-      await initTable();
+      if (bindTable) await initTable();
       menuData = await request('/public/menu?lang=vi');
       render();
       renderCartButton();
@@ -128,15 +139,20 @@
     });
   }
 
-  load();
+  const initialLoad = load({ bindTable: true });
   const socketScript = document.createElement('script');
   socketScript.src = `${api.replace(/\/api$/, '')}/socket.io/socket.io.js`;
-  socketScript.onload = () => {
+  socketScript.onload = async () => {
+    await initialLoad;
     if (!window.io) return;
     const socket = window.io(api.replace(/\/api$/, ''), sessionToken ? { auth: { sessionToken } } : {});
-    socket.on('menu.updated', load); socket.on('menu.item-updated', load);
+    socket.on('menu.updated', () => load()); socket.on('menu.item-updated', () => load());
     socket.on('cart.updated', updated => { cart = updated; renderCartButton(); });
-    socket.on('session.moved', moved => { tableInfo.code = moved.tableCode; render(); renderCartButton(); });
+    socket.on('session.closed', endTableSession);
+    socket.on('session.moved', moved => {
+      if (!tableInfo) return;
+      tableInfo.code = moved.tableCode; render(); renderCartButton();
+    });
   };
   document.head.appendChild(socketScript);
 })();

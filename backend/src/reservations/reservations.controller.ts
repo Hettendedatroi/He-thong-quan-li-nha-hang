@@ -46,7 +46,7 @@ export class PublicReservationsController {
   /** FR-05: xem đặt bàn */
   @Get(':code')
   get(@Param('code') code: string, @Query() q: GuestLookupQueryDto, @CurrentUser() user?: AuthUser) {
-    return this.reservations.getForGuest(code, q.phone, user);
+    return this.reservations.getForGuest(code, q.phone, user, q.qr);
   }
 
   /** FR-06: mã QR check-in */

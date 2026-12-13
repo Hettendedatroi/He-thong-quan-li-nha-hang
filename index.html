@@ -51,12 +51,12 @@
           </div>
           <form id="booking-form">
             <div class="field-grid">
-              <label>Ngày đến<input type="date" name="date" required /></label
-              ><label
-                >Giờ đến<select name="time" required>
-                  <option value="">Đang tải giờ đặt...</option>
-                </select></label
-              >
+              <label>Ngày đến<input type="date" name="date" required /></label>
+              <label>Giờ đến
+                <input type="text" name="time" placeholder="Ví dụ: 19:17"
+                  pattern="(?:[01]?[0-9]|2[0-3]):[0-5][0-9]" maxlength="5"
+                  title="Nhập giờ và phút theo dạng HH:mm, ví dụ 19:17" required />
+              </label>
             </div>
             <label
               >Số lượng khách
@@ -130,7 +130,7 @@
             <span class="eyebrow">Tình trạng bàn theo giờ bạn chọn</span>
             <div class="stat-line"><b id="booking-occupancy-percent">—%</b><span>bàn đã được đặt</span></div>
             <div class="progress"><i id="booking-occupancy-bar" style="width: 0%"></i></div>
-            <p class="muted" id="booking-occupancy-caption">Đang cập nhật số bàn trống…</p>
+            <p class="muted" id="booking-occupancy-caption">Nhập giờ đến để xem tình trạng bàn.</p>
           </div>
         </aside>
       </section>
@@ -165,6 +165,6 @@
       </div>
     </dialog>
     <div class="toast" id="toast"></div>
-    <script src="js/restaurant.js?v=20261210-4"></script>
+    <script src="js/restaurant.js?v=20261212-1"></script>
   </body>
 </html>

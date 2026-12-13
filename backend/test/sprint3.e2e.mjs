@@ -82,6 +82,20 @@ async function main() {
 
   // ------------------------------------------------------------------ US-9
   section('US-9: sơ đồ bàn và thông báo');
+  const emptySession = await openQr(T5);
+  await call('POST', `${emptySession.S}/cart/items`, { body: { menuItemId: D1.id, quantity: 1 } });
+  check('US-9 AC1', 'Sơ đồ cho phép đóng phiên chưa có đơn', (await floorTable(waiter, T5.id)).session?.canClose === true);
+  expectStatus('US-9 AC1', 'Khách không có quyền đóng phiên', await call('POST', `/sessions/${emptySession.id}/close`, { token: customer }), 403);
+  expectStatus('US-9 AC1', 'Phục vụ đóng được phiên chưa có đơn', await call('POST', `/sessions/${emptySession.id}/close`, { token: waiter }), 201);
+  expectStatus('US-9 AC1', 'Phiên đã đóng không gọi món được bằng mã cũ', await call('POST', `${emptySession.S}/orders`, { body: {} }), 410);
+  const emptyTable = await floorTable(waiter, T5.id);
+  check('US-9 AC1', 'Đóng phiên trả bàn về trống', emptyTable.status === 'AVAILABLE' && !emptyTable.session);
+  const printedQr = await call('GET', `/admin/tables/${T5.id}/qr`, { token: waiter });
+  check('US-9 AC1', 'Đóng phiên giữ nguyên QR gọi món đã in', printedQr.data?.qrToken === T5.qrToken);
+  const nextSession = await openQr(T5);
+  check('US-9 AC1', 'Quét lại cùng QR mở phiên khác', !!nextSession.id && nextSession.id !== emptySession.id);
+  await call('POST', `/sessions/${nextSession.id}/close`, { token: waiter });
+  expectRejected('US-9 AC1', 'Phiên đã có đơn không đóng thủ công được', await call('POST', `/sessions/${A.id}/close`, { token: waiter }), 409);
   const fp = (await call('GET', '/tables/floor-plan?branchId=1', { token: waiter })).data;
   check('US-9 AC1', 'Sơ đồ chia theo khu vực', Array.isArray(fp.zones) && fp.zones.length > 0 && fp.zones.every((z) => z.name && Array.isArray(z.tables)));
   // Nhóm đã bỏ bước Đang dọn dẹp; sơ đồ bàn hiển thị Trống / Đang có khách (lượt đặt hiện kèm trên bàn)
@@ -129,6 +143,9 @@ async function main() {
   await call('POST', `/bills/${billB.data.id}/payments`, { token: waiter, body: { method: 'CASH', amount: billB.data.total } });
   const t2 = await floorTable(waiter, T2.id);
   check('US-9 AC1', 'Thanh toán xong bàn về Trống', t2.status === 'AVAILABLE' && t2.displayStatus === 'AVAILABLE', `${t2.status}/${t2.displayStatus}`);
+  const nextPaidSession = await openQr(T2);
+  check('US-9 AC1', 'Sau thanh toán cùng QR mở phiên mới', !!nextPaidSession.id && nextPaidSession.id !== B.id);
+  await call('POST', `/sessions/${nextPaidSession.id}/close`, { token: waiter });
   expectRejected('DoD A-05', 'Không tự chuyển bàn sang Đang có khách', await call('PATCH', `/tables/${T2.id}/status`, { token: waiter, body: { status: 'OCCUPIED' } }), 400);
 
   // AC4: đặt bàn đã xác nhận
@@ -201,10 +218,18 @@ async function main() {
   const huge = await call('POST', '/bills', { token: manager, body: { sessionId: A.id, manualDiscount: 999999999, manualDiscountReason: 'Thử giới hạn' } });
   expectRejected('BUG-02', 'Giảm giá 999.999.999đ (lớn hơn hóa đơn) bị từ chối', huge, 400);
   check('BUG-02', 'Câu báo nêu số tiền còn lại của hóa đơn', /lớn hơn số tiền còn lại/.test(messageOf(huge)), messageOf(huge));
+  const estimate = (await call('GET', A.S)).data.estimate;
+  const cap = Math.floor((estimate.subtotal - estimate.itemDiscount) * 0.2);
+  const overCap = await call('POST', '/bills', {
+    token: manager,
+    body: { sessionId: A.id, manualDiscount: cap + 1, manualDiscountReason: 'Kiểm tra mức trần' },
+  });
+  expectRejected('BUG-02', 'Giảm quá trần 20% bị từ chối dù có quyền', overCap);
+  check('BUG-02', 'Câu báo nêu mức trần 20%', /20%/.test(messageOf(overCap)), messageOf(overCap));
   check('BUG-02', 'Không có hóa đơn nào bị tạo', !(await call('GET', A.S)).data.bills.length);
-  const okDisc = await call('POST', '/bills', { token: manager, body: { sessionId: A.id, manualDiscount: 5000, manualDiscountReason: 'Khách quen' } });
-  expectStatus('BUG-02', 'Giảm giá hợp lệ vẫn dùng được', okDisc, 201);
-  check('BUG-02', 'Giảm đúng số tiền', okDisc.data?.manualDiscount === 5000 && okDisc.data.total > 0, JSON.stringify({ m: okDisc.data?.manualDiscount, t: okDisc.data?.total }));
+  const okDisc = await call('POST', '/bills', { token: manager, body: { sessionId: A.id, manualDiscount: cap, manualDiscountReason: 'Khách quen' } });
+  expectStatus('BUG-02', 'Giảm đúng mức trần vẫn dùng được', okDisc, 201);
+  check('BUG-02', 'Giảm đúng số tiền', okDisc.data?.manualDiscount === cap && okDisc.data.total > 0, JSON.stringify({ m: okDisc.data?.manualDiscount, t: okDisc.data?.total }));
 
   // ------------------------------------------------------------------ US-19
   section('US-19: báo cáo doanh thu');

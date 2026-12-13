@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -15,7 +16,7 @@ import { hasPermission, isStaff } from '../common/types/auth-user';
 import { assertBranchAccess, scopeBranch } from '../common/utils/branch-scope';
 import { prefixedCode, randomCode } from '../common/utils/codes';
 import { paged, toSkipTake } from '../common/utils/pagination';
-import { addDays, addMinutes, formatLocalDateTime, localParts, parseDateRange } from '../common/utils/time';
+import { addDays, addMinutes, formatLocalDateTime, isTimeInRange, localParts, parseDateRange } from '../common/utils/time';
 import { AuditService } from '../core/audit.service';
 import { CryptoService } from '../core/crypto.service';
 import { ReservationPolicy, SettingsService } from '../core/settings.service';
@@ -251,16 +252,18 @@ export class ReservationsService {
   }
 
   /** FR-05: xem đặt bàn (khách vãng lai cần SĐT; khách đăng nhập là chủ đơn thì không cần) */
-  async getForGuest(code: string, phone?: string, user?: AuthUser) {
+  async getForGuest(code: string, phone?: string, user?: AuthUser, fromQr = false) {
     const r = await this.findByCode(code);
     this.assertGuestAccess(r, phone, user);
-    return { ...this.present(r), qrCode: await this.qrDataUrl(r.code) };
+    if (fromQr) this.assertQrActive(r);
+    return { ...this.present(r), qrCode: await this.activeQrDataUrl(r) };
   }
 
   /** FR-06: mã QR check-in */
   async qrForGuest(code: string, phone?: string, user?: AuthUser) {
     const r = await this.findByCode(code);
     this.assertGuestAccess(r, phone, user);
+    this.assertQrActive(r);
     return { code: r.code, qrCode: await this.qrDataUrl(r.code) };
   }
 
@@ -399,7 +402,7 @@ export class ReservationsService {
   async get(user: AuthUser, id: number) {
     const r = await this.findById(id);
     assertBranchAccess(user, r.branchId);
-    return { ...this.present(r), qrCode: await this.qrDataUrl(r.code) };
+    return { ...this.present(r), qrCode: await this.activeQrDataUrl(r) };
   }
 
   async staffUpdate(user: AuthUser, id: number, dto: StaffUpdateReservationDto) {
@@ -460,21 +463,20 @@ export class ReservationsService {
     if (!['CONFIRMED', 'CHECKED_IN'].includes(r.status)) {
       throw new BadRequestException('Chỉ hoàn tất được đặt bàn đã xác nhận hoặc đã check-in');
     }
-    if (r.tableId) {
-      const openSessions = await this.prisma.tableSession.count({
-        where: { tableId: r.tableId, status: 'OPEN' },
-      });
-      if (openSessions) throw new ConflictException('Bàn còn phiên đang mở. Hãy thanh toán hóa đơn trước');
-    }
     const result = await this.prisma.$transaction(async (tx) => {
+      if (r.tableId) {
+        await this.sessions.lockTable(tx, r.tableId);
+        const openSessions = await tx.tableSession.count({ where: { tableId: r.tableId, status: 'OPEN' } });
+        if (openSessions) throw new ConflictException('Bàn còn phiên đang mở. Hãy thanh toán hóa đơn trước');
+      }
       const changed = await tx.reservation.updateMany({
-        where: { id, status: r.status },
-        data: { status: 'COMPLETED' },
+        where: { id, status: r.status, tableId: r.tableId },
+        data: { status: 'COMPLETED', qrRevokedAt: new Date() },
       });
       if (!changed.count) throw new ConflictException('Trạng thái đặt bàn vừa thay đổi, hãy tải lại danh sách');
       if (r.tableId) {
         await tx.diningTable.updateMany({
-          where: { id: r.tableId, status: { in: ['RESERVED', 'OCCUPIED', 'CLEANING'] } },
+          where: { id: r.tableId, mergedIntoId: null, status: { in: ['RESERVED', 'OCCUPIED', 'CLEANING'] } },
           data: { status: 'AVAILABLE' },
         });
       }
@@ -496,6 +498,7 @@ export class ReservationsService {
   async checkIn(user: AuthUser, where: { id?: number; code?: string }) {
     const r = where.id ? await this.findById(where.id) : await this.findByCode(where.code!.trim().toUpperCase());
     assertBranchAccess(user, r.branchId);
+    if (where.code) this.assertQrActive(r);
     // US-11 AC4: mã đã dùng / không hợp lệ phải báo lỗi rõ ràng
     if (r.status === 'CHECKED_IN' || r.status === 'COMPLETED') throw new BadRequestException('Mã đặt chỗ đã được sử dụng');
     if (r.status !== 'CONFIRMED') {
@@ -734,7 +737,7 @@ export class ReservationsService {
       throw new BadRequestException(`Chỉ nhận đặt bàn trong vòng ${policy.maxAdvanceDays} ngày tới`);
     }
     const { hhmm } = localParts(start);
-    if (hhmm < branch.openTime || hhmm >= branch.closeTime) {
+    if (!isTimeInRange(hhmm, branch.openTime, branch.closeTime)) {
       throw new BadRequestException(`Chi nhánh nhận khách từ ${branch.openTime} đến ${branch.closeTime}`);
     }
   }
@@ -755,6 +758,18 @@ export class ReservationsService {
     const r = await this.prisma.reservation.findUnique({ where: { id }, include: INCLUDE_FULL });
     if (!r || r.archivedAt) throw new NotFoundException('Không tìm thấy đặt bàn');
     return r;
+  }
+
+  private isQrActive(r: Reservation) {
+    return !r.qrRevokedAt && HOLDING.includes(r.status);
+  }
+
+  private assertQrActive(r: Reservation) {
+    if (!this.isQrActive(r)) throw new GoneException('Mã QR đặt bàn đã hết hạn');
+  }
+
+  private activeQrDataUrl(r: Reservation) {
+    return this.isQrActive(r) ? this.qrDataUrl(r.code) : null;
   }
 
   private qrDataUrl(code: string) {
