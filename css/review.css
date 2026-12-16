@@ -1,0 +1,16 @@
+.review-wrap { width: min(620px, 100%); margin: 42px auto 80px; padding: 0 20px; }
+.review-card { padding: clamp(22px, 5vw, 38px); background: #fff; border: 1px solid var(--menu-line); border-radius: 20px; box-shadow: 0 12px 40px #173d3510; }
+.review-card h1 { margin: 0 0 8px; color: var(--menu-green); font-size: clamp(27px, 5vw, 36px); }
+.review-card p { color: var(--menu-muted); line-height: 1.6; }
+.review-meta { margin: 0 0 26px; padding: 13px 15px; border-radius: 12px; background: #f1f6f2; color: var(--menu-green) !important; }
+.review-form label { display: block; margin: 18px 0 7px; color: #34483e; font-weight: 700; }
+.review-form select, .review-form textarea { box-sizing: border-box; display: block; width: 100%; min-height: 46px; margin-top: 7px; padding: 11px 12px; border: 1px solid #d4ded8; border-radius: 10px; background: #fff; color: #26362f; font: inherit; }
+.review-form textarea { min-height: 115px; resize: vertical; }
+.review-form .review-anon { display: flex; align-items: center; gap: 9px; font-weight: 500; }
+.review-form .review-anon input { width: 18px; height: 18px; accent-color: var(--menu-green); }
+.review-submit { width: 100%; min-height: 48px; margin-top: 22px; border: 0; border-radius: 10px; background: var(--menu-green); color: #fff; cursor: pointer; font: inherit; font-weight: 750; }
+.review-submit:disabled { opacity: .6; cursor: wait; }
+.review-message { min-height: 24px; margin: 12px 0 0 !important; color: #a43d34 !important; }
+.review-success { padding: 18px; border-radius: 12px; background: #e8f2ec; color: var(--menu-green); }
+.review-error { padding: 18px; border-radius: 12px; background: #fff1dc; color: #70451f; }
+@media (max-width: 520px) { .review-wrap { margin-top: 22px; padding: 0 14px; } }
